@@ -48,7 +48,7 @@ SSD_MOBILENET_V1_COCO = ModelAssets(
         AssetFile(
             name="frozen_inference_graph.pb",
             sha256="cb3ce31b95a54162c25d951780a740a8767e6f9987298ec53d3146f0a5506858",  # pragma: allowlist secret (public SHA-256 pin)
-            source_url="http://download.tensorflow.org/models/object_detection/ssd_mobilenet_v1_coco_2017_11_17.tar.gz",
+            source_url="https://storage.googleapis.com/download.tensorflow.org/models/object_detection/ssd_mobilenet_v1_coco_2017_11_17.tar.gz",
             archive_member="ssd_mobilenet_v1_coco_2017_11_17/frozen_inference_graph.pb",
             archive_sha256="da29bfb388fd7384f0c858a72c0af3976c63b96912f682a2aa94c129f17b18c9",  # pragma: allowlist secret (public SHA-256 pin)
         ),
