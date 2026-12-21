@@ -108,6 +108,12 @@ class Evidence(Base, UUIDPrimaryKeyMixin, TimestampMixin, OrgScopedMixin):
     captured_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     processing_version: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     media_asset_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("media_assets.id", ondelete="SET NULL"), nullable=True, index=True)
+    # Source grading (NATO / Admiralty system): reliability of the source A-F and credibility of this
+    # information 1-6, set by an analyst (POST /evidence/{id}/grade, audited). NULL: not graded.
+    source_reliability: Mapped[Optional[str]] = mapped_column(String(1), nullable=True)
+    info_credibility: Mapped[Optional[str]] = mapped_column(String(1), nullable=True)
+    graded_by_user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    graded_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     source_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("data_sources.id", ondelete="SET NULL"), nullable=True, index=True)
     integrity_hash_algorithm: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     hash_recorded_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)

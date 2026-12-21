@@ -33,6 +33,25 @@ def evaluate(s: Settings) -> dict[str, Any]:
     if any(len(k) < 32 for k in s.previous_secret_keys):
         findings.append(_f("secret_key_previous_short", sev("critical", "medium"), "A SECRET_KEY_PREVIOUS entry is shorter than 32 characters",
                            "Tokens signed with a weak former key would still be accepted.", "Remove it or wait out the grace period before rotating again."))
+    if prod and not s.MFA_ENCRYPTION_KEY:
+        findings.append(_f("mfa_key_derived_from_secret_key", "medium", "Two-factor secrets are encrypted with a key derived from SECRET_KEY",
+                           "Rotating SECRET_KEY would make every enrolled authenticator unusable until an administrator resets it.",
+                           "Set MFA_ENCRYPTION_KEY (32+ random characters) before people enrol, and keep it with SECRET_KEY."))
+    elif s.MFA_ENCRYPTION_KEY and len(s.MFA_ENCRYPTION_KEY) < 32:
+        findings.append(_f("mfa_key_short", sev("high", "medium"), "MFA_ENCRYPTION_KEY is shorter than 32 characters",
+                           "A short key weakens the encryption of two-factor secrets.", "Use `python -c \"import secrets;print(secrets.token_urlsafe(32))\"`."))
+    if prod and not s.AUDIT_SIGNING_KEY:
+        findings.append(_f("audit_signing_key_derived_from_secret_key", "low", "Audit checkpoints are signed with a key derived from SECRET_KEY",
+                           "After a SECRET_KEY rotation, checkpoints issued earlier no longer verify on the server (they still verify offline against the public key they were issued with).",
+                           "Set AUDIT_SIGNING_KEY (32+ random characters) and record its public key (GET /api/v1/audit/checkpoint/public-key) outside the system."))
+    elif s.AUDIT_SIGNING_KEY and len(s.AUDIT_SIGNING_KEY) < 32:
+        findings.append(_f("audit_signing_key_short", sev("high", "medium"), "AUDIT_SIGNING_KEY is shorter than 32 characters",
+                           "The signing key is derived from it; a short seed can be guessed, and with it checkpoints forged.",
+                           "Use `python -c \"import secrets;print(secrets.token_urlsafe(32))\"`."))
+    if prod and not s.WEBAUTHN_RP_ID:
+        findings.append(_f("webauthn_rp_id_unset", "low", "Passkeys are off: WEBAUTHN_RP_ID is not set",
+                           "People can still use an authenticator app, but not the phishing-resistant passkey or security-key option.",
+                           "Set WEBAUTHN_RP_ID to the domain people open AEGIS at (for example aegis.example.org). Choose it once: passkeys never work on another domain."))
     if "*" in s.cors_origins_list:
         findings.append(_f("cors_wildcard", sev("critical", "high"), "CORS allows every origin",
                            "Combined with credentialed requests this lets any site call the API from a browser.", "List explicit origins in CORS_ALLOWED_ORIGINS."))
@@ -47,7 +66,7 @@ def evaluate(s: Settings) -> dict[str, Any]:
     if s.ACCESS_TOKEN_EXPIRE_MINUTES > 60:
         findings.append(_f("access_token_long", "medium", "Access-token lifetime exceeds 60 minutes", "A stolen access token stays valid that long (revocation is by user, not per token).", "Use 15-30 minutes."))
     if s.REFRESH_TOKEN_EXPIRE_MINUTES > 60 * 24 * 30:
-        findings.append(_f("refresh_token_long", "medium", "Refresh-token lifetime exceeds 30 days", "Refresh tokens are not rotated.", "Shorten REFRESH_TOKEN_EXPIRE_MINUTES."))
+        findings.append(_f("refresh_token_long", "medium", "Refresh-token lifetime exceeds 30 days", "An idle session stays usable for that long.", "Shorten REFRESH_TOKEN_EXPIRE_MINUTES."))
     if s.PASSWORD_MIN_LENGTH < 10:
         findings.append(_f("password_min_short", "medium", "PASSWORD_MIN_LENGTH below 10", "Weak minimum for new passwords.", "Use 12 or more."))
     if s.COPILOT_PROVIDER != "none" and s.COPILOT_ALLOW_EXTERNAL:
@@ -94,11 +113,14 @@ def evaluate(s: Settings) -> dict[str, Any]:
         },
         "secrets_configured": {  # booleans only -- values are never exposed
             "secret_key_is_custom": s.SECRET_KEY != DEFAULT_SECRET,
+            "mfa_encryption_key_set": bool(s.MFA_ENCRYPTION_KEY),
+            "audit_signing_key_set": bool(s.AUDIT_SIGNING_KEY),
+            "webauthn_rp_id_set": bool(s.WEBAUTHN_RP_ID),
             "copilot_api_key_set": bool(s.COPILOT_API_KEY),
         },
         "not_implemented": [
-            "multi-factor authentication", "refresh-token rotation / per-token revocation",
-            "tamper-evident (hash-chained) audit log", "encryption of stored media at rest",
+            "single sign-on (OIDC/SAML)", "passwordless sign-in (passkeys are a second factor here, after the password)",
+            "automatic shipping of audit checkpoints to external write-once storage (they are signed; keeping them is manual)", "encryption of stored media at rest",
             "per-tenant database isolation (row-level checks are application-enforced)",
         ],
     }

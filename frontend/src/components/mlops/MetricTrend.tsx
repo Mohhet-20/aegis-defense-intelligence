@@ -27,7 +27,7 @@ export function MetricTrend({ metric, windowDays, points }: { metric: string; wi
           </g>
         ))}
         {points.map((p, i) => p.ci95 && (
-          <line key={`ci-${p.run_id}`} x1={x(i)} x2={x(i)} y1={y(p.ci95[0])} y2={y(p.ci95[1])} stroke="currentColor" className="text-slate-600" strokeWidth={2} />
+          <line key={`ci-${p.run_id}`} x1={x(i)} x2={x(i)} y1={y(p.ci95[0])} y2={y(p.ci95[1])} stroke="currentColor" className="text-slate-500" strokeWidth={2} />
         ))}
         <path d={path} fill="none" stroke="currentColor" className="text-accent-400" strokeWidth={1.5} />
         {points.map((p, i) => (

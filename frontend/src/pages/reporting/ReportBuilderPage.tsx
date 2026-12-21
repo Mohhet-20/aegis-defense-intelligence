@@ -28,7 +28,7 @@ function RunRow({ run, onDownload, busy }: { run: ReportRunInfo; onDownload: (r:
       </p>
       {run.status === 'failed' && <p role="alert" className="mt-1 text-xs text-status-critical">Failed ({run.error_category}): {run.error_message}</p>}
       {Object.keys(run.sample_summary).length > 0 && <p className="mt-1 text-xs text-slate-400">Included: {Object.entries(run.section_status).map(([k, v]) => `${humanize(k)} (${v}${run.sample_summary[k] ? `, ${Object.entries(run.sample_summary[k]).map(([a, b]) => `${b} ${humanize(a)}`).join('/')}` : ''})`).join(' · ')}</p>}
-      {run.content_sha256 && <p className="mt-1 break-all text-[11px] text-slate-600" title={run.integrity_note}>SHA-256 (integrity check of the stored file only): {run.content_sha256}</p>}
+      {run.content_sha256 && <p className="mt-1 break-all text-[11px] text-slate-500" title={run.integrity_note}>SHA-256 (integrity check of the stored file only): {run.content_sha256}</p>}
     </li>
   )
 }

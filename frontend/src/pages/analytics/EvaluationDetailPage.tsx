@@ -124,7 +124,7 @@ export function EvaluationDetailPage() {
 
       <Card>
         <h2 className="mb-2 text-sm font-semibold text-slate-200">Evaluation configuration</h2>
-        <pre className="overflow-x-auto rounded-md bg-navy-950 p-2 text-xs text-slate-400">{JSON.stringify(run.evaluation_config, null, 2)}</pre>
+        <pre tabIndex={0} className="overflow-x-auto rounded-md bg-navy-950 p-2 text-xs text-slate-400">{JSON.stringify(run.evaluation_config, null, 2)}</pre>
       </Card>
     </div>
   )

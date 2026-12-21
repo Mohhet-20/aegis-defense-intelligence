@@ -2,7 +2,13 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import type { WorkspaceInvestigation } from '../../types/workspace'
 import { Button, Card, EmptyState, ErrorState, Field, StatusPill, inputClass } from '../ui/Primitives'
+import { DueBadge } from './DueBadge'
 import { LoadState, Mono, Notice } from './InvestigationBits'
+import { CaseHealthCard } from '../continuity/CaseHealthCard'
+import { CaseRequirementsCard } from '../intel/CaseRequirementsCard'
+import { PinnedNotesCard } from './PinnedNotesCard'
+import { RelatedCard } from './RelatedCard'
+import { TasksCard } from './TasksCard'
 import { fmtTime, useLoad, errorText } from './useLoad'
 
 const NEXT: Record<string, string[]> = {
@@ -29,6 +35,7 @@ export function OverviewTab({ inv, canWrite, onChanged }: { inv: WorkspaceInvest
   const [linkId, setLinkId] = useState('')
   const [exporting, setExporting] = useState(false)
   const [includeMedia, setIncludeMedia] = useState(false)
+  const [due, setDue] = useState(inv.due_date ?? '')
   const readOnly = inv.status === 'archived'
   const editable = canWrite && !readOnly
   const name = (id: string | null) => (id ? (users.data?.find((u) => u.id === id)?.display_name ?? id) : 'Unassigned')
@@ -51,6 +58,9 @@ export function OverviewTab({ inv, canWrite, onChanged }: { inv: WorkspaceInvest
   return (
     <div className="space-y-4">
       {error && <ErrorState message={error} />}
+      <CaseHealthCard investigationId={inv.id} refreshKey={`${inv.updated_at}:${inv.status}`} />
+      <PinnedNotesCard investigationId={inv.id} />
+      <CaseRequirementsCard investigationId={inv.id} />
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <h2 className="mb-3 text-sm font-semibold text-slate-200">Overview</h2>
@@ -59,13 +69,23 @@ export function OverviewTab({ inv, canWrite, onChanged }: { inv: WorkspaceInvest
           {inv.purpose && <p className="mt-2 text-sm text-slate-400"><span className="text-slate-500">Purpose: </span>{inv.purpose}</p>}
           {inv.tags.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{inv.tags.map((t) => <span key={t} className="rounded-sm bg-charcoal-700 px-1.5 text-xs text-slate-300">{t}</span>)}</div>}
           <dl className="mt-3 space-y-1 text-xs text-slate-400">
-            <div>Owner: {name(inv.assigned_user_id)}</div>
-            <div>Created: {fmtTime(inv.created_at)}</div>
-            <div>Last modified: {fmtTime(inv.updated_at)}</div>
-            {inv.closed_at && <div>Closed: {fmtTime(inv.closed_at)} -- {inv.closure_reason}</div>}
-            {inv.archived_at && <div>Archived: {fmtTime(inv.archived_at)}</div>}
+            <div><dt className="inline">Owner: </dt><dd className="inline">{name(inv.assigned_user_id)}</dd></div>
+            <div><dt className="inline">Due: </dt><dd className="inline">{inv.due_date ? <DueBadge due={inv.due_date} status={inv.status} /> : 'No due date'}</dd></div>
+            <div><dt className="inline">Created: </dt><dd className="inline">{fmtTime(inv.created_at)}</dd></div>
+            <div><dt className="inline">Last modified: </dt><dd className="inline">{fmtTime(inv.updated_at)}</dd></div>
+            {inv.closed_at && <div><dt className="inline">Closed: </dt><dd className="inline">{fmtTime(inv.closed_at)} -- {inv.closure_reason}</dd></div>}
+            {inv.archived_at && <div><dt className="inline">Archived: </dt><dd className="inline">{fmtTime(inv.archived_at)}</dd></div>}
           </dl>
           {inv.resolution_notes && <p className="mt-2 text-sm text-slate-300"><span className="text-slate-500">Resolution notes: </span>{inv.resolution_notes}</p>}
+          {editable && (
+            <form
+              className="mt-3 flex flex-wrap items-end gap-2"
+              onSubmit={(e) => { e.preventDefault(); void act(() => api.workspace.setDueDate(inv.id, due || null), onChanged) }}
+            >
+              <Field label="Due date"><input type="date" className={inputClass} value={due} onChange={(e) => setDue(e.target.value)} min="2000-01-01" max="2100-12-31" /></Field>
+              <Button type="submit" variant="secondary" disabled={due === (inv.due_date ?? '')}>{due || !inv.due_date ? 'Save due date' : 'Clear due date'}</Button>
+            </form>
+          )}
         </Card>
 
         <Card>
@@ -82,13 +102,17 @@ export function OverviewTab({ inv, canWrite, onChanged }: { inv: WorkspaceInvest
           </LoadState>
         </Card>
 
+        <TasksCard investigationId={inv.id} editable={editable} />
+
+        <RelatedCard inv={inv} editable={editable} canWrite={canWrite} />
+
         <Card>
           <h2 className="mb-3 text-sm font-semibold text-slate-200">Team</h2>
           <LoadState loading={members.loading} error={members.error}>
             {members.data && members.data.length === 0 ? <p className="text-sm text-slate-500">No reviewers or members assigned.</p> : (
               <ul className="space-y-1 text-sm">{(members.data ?? []).map((m) => (
                 <li key={m.id} className="flex items-center justify-between"><span>{name(m.user_id)} <span className="text-xs text-slate-500">({m.role})</span></span>
-                  {editable && <button className="text-xs text-status-danger hover:underline" onClick={() => act(() => api.workspace.removeMember(inv.id, m.user_id), members.reload)}>Remove</button>}</li>
+                  {editable && <button className="text-xs text-status-critical hover:underline" onClick={() => act(() => api.workspace.removeMember(inv.id, m.user_id), members.reload)}>Remove</button>}</li>
               ))}</ul>
             )}
           </LoadState>
@@ -120,7 +144,7 @@ export function OverviewTab({ inv, canWrite, onChanged }: { inv: WorkspaceInvest
               {(links.data ?? []).map((l) => (
                 <li key={l.id} className="flex items-center justify-between py-2">
                   <div><StatusPill status={l.record_type} /> <span className="text-slate-200">{l.summary?.title ?? (l.resolvable ? 'Restricted or unavailable' : 'Record no longer available')}</span> <Mono>{l.record_id}</Mono></div>
-                  {editable && <button className="text-xs text-status-danger hover:underline" onClick={() => act(() => api.workspace.removeLink(inv.id, l.id), links.reload)}>Unlink</button>}
+                  {editable && <button className="text-xs text-status-critical hover:underline" onClick={() => act(() => api.workspace.removeLink(inv.id, l.id), links.reload)}>Unlink</button>}
                 </li>
               ))}
               {inv.linked_event_ids.map((id) => <li key={`legacy-${id}`} className="py-2 text-xs text-slate-500">Legacy event reference <Mono>{id}</Mono></li>)}

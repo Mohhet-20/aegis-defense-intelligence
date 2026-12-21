@@ -22,7 +22,7 @@ export function AnalystWorkspacePage() {
       <div role="tablist" aria-label="Analytics sections" className="mb-3 flex flex-wrap gap-1">
         {TABS.map((t) => (
           <button key={t} role="tab" aria-selected={t === section} type="button" onClick={() => { const s = new URLSearchParams(sp); s.set('section', t); setSp(s) }}
-            className={`rounded-md px-3 py-1.5 text-sm ${t === section ? 'bg-accent-500 text-white' : 'bg-charcoal-800 text-slate-300 hover:bg-charcoal-700'}`}>{humanize(t)}</button>
+            className={`rounded-md px-3 py-1.5 text-sm ${t === section ? 'bg-accent-600 text-white' : 'bg-charcoal-800 text-slate-300 hover:bg-charcoal-700'}`}>{humanize(t)}</button>
         ))}
       </div>
       <FilterBar filters={filters} onChange={setFilters} showCategory={section === 'events' || section === 'observations' || section === 'geo'} />

@@ -4,6 +4,9 @@ import type { EvidenceDetail } from '../../types/workspace'
 import { Button, Card, ErrorState, StatusPill } from '../ui/Primitives'
 import { LoadState, Mono, Notice } from './InvestigationBits'
 import { NotesPanel } from './NotesTab'
+import { SourceGradeCard } from '../analysis/SourceGradeCard'
+import { SourceAttributionCard } from '../sources/SourceAttributionCard'
+import { ReportingLinksCard } from '../chains/ReportingLinksCard'
 import { fmtTime, useLoad, RESULT_LABEL, errorText } from './useLoad'
 
 const REVIEW = ['unreviewed', 'in_review', 'reviewed', 'disputed']
@@ -51,6 +54,9 @@ export function EvidencePanel({ investigationId, evidence, canWrite, canVerify, 
           </div>
         )}
       </Card>
+      <SourceGradeCard key={`${evidence.id}:${evidence.graded_at ?? ''}`} evidence={evidence} canWrite={canWrite} onChanged={onChanged} />
+      <SourceAttributionCard evidenceId={evidence.id} canWrite={canWrite} />
+      <ReportingLinksCard investigationId={investigationId} evidenceId={evidence.id} canWrite={canWrite} onChanged={onChanged} />
 
       <Card>
         <h4 className="mb-2 text-sm font-semibold text-slate-200">Provenance</h4>
@@ -83,7 +89,7 @@ export function EvidencePanel({ investigationId, evidence, canWrite, canVerify, 
           {checks.data && checks.data.length === 0 ? <p className="text-sm text-slate-500">No checks have been run.</p> : (
             <ul className="space-y-1 text-sm">
               {(checks.data ?? []).map((c) => (
-                <li key={c.id} className={c.result === 'mismatch' ? 'text-status-danger' : c.result === 'match' ? 'text-slate-200' : 'text-status-warning'}>
+                <li key={c.id} className={c.result === 'mismatch' ? 'text-status-critical' : c.result === 'match' ? 'text-slate-200' : 'text-status-warning'}>
                   {fmtTime(c.created_at)} -- {RESULT_LABEL[c.result] ?? c.result}
                 </li>
               ))}

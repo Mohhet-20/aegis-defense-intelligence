@@ -27,9 +27,13 @@ DEFAULT_PASSWORD = "DevPassword123!"  # scripts/seed.py development accounts
 
 # param route -> API list path whose first item's id fills the route
 DETAIL_SOURCES = {
+    "/watchlists/:watchlistId": "/watchlists",
     "/events/:eventId": "/events",
     "/sensors/:sensorId": "/sensors",
     "/investigations/:investigationId": "/investigations",
+    "/warnings/:problemId": "/warnings",
+    "/intel-sources/:sourceId": "/intel-sources",
+    "/products/:productId": "/products",
     "/ingestion/:jobId": "/ingestion/jobs",
     "/mlops/models/:modelId": "/mlops/models",
     "/fusion/assessments/:assessmentId": "/assessments",

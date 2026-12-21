@@ -70,7 +70,11 @@ export function LeafletMap({ center, zoom, tileUrl, attribution, markers, onView
   const mapRef = useRef<L.Map | null>(null)
   const layerRef = useRef<L.LayerGroup | null>(null)
   const viewChangeRef = useRef(onViewChange)
-  viewChangeRef.current = onViewChange
+  // Keep the latest callback without re-creating the map. Declared before the map effect, so it
+  // runs first and the map's initial report() already sees the current callback.
+  useEffect(() => {
+    viewChangeRef.current = onViewChange
+  })
 
   // Create the map once; tear it down on unmount.
   useEffect(() => {

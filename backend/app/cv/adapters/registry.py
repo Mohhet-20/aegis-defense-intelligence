@@ -14,6 +14,7 @@ from app.cv.adapters.base import CVModelAdapter
 from app.cv.adapters.mock_adapter import MockDetectionAdapter
 from app.cv.adapters.opencv_hog_adapter import OpenCVHOGPersonAdapter
 from app.cv.adapters.ssd_mobilenet_adapter import SSDMobileNetCocoAdapter
+from app.cv.adapters.yolox_adapter import YOLOXTinyCocoAdapter
 from app.cv.model_assets import ModelAssetsUnavailable
 
 
@@ -33,6 +34,7 @@ _FACTORIES: dict[str, Callable[[], CVModelAdapter]] = {
     # key is always registered so model records stay valid, but get_adapter()
     # raises UnsupportedRuntimeError until verified weights are installed.
     "ssd_mobilenet_v1_coco": lambda: SSDMobileNetCocoAdapter(),
+    "yolox_tiny_coco": lambda: YOLOXTinyCocoAdapter(),
 }
 
 

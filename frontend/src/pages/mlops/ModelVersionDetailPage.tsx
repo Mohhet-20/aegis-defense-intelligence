@@ -97,7 +97,7 @@ export function ModelVersionDetailPage() {
           <Card className="md:col-span-2"><h3 className="mb-2 text-sm font-semibold text-slate-100">Release notes</h3>
             {/* Plain text only: never rendered as HTML. */}
             <p className="whitespace-pre-wrap text-sm text-slate-300">{model.release_notes || 'None recorded.'}</p>
-            {model.framework_metadata && Object.keys(model.framework_metadata).length > 0 && <pre className="mt-3 overflow-x-auto rounded-sm bg-charcoal-900 p-3 text-xs text-slate-400">{JSON.stringify(model.framework_metadata, null, 2)}</pre>}
+            {model.framework_metadata && Object.keys(model.framework_metadata).length > 0 && <pre tabIndex={0} className="mt-3 overflow-x-auto rounded-sm bg-charcoal-900 p-3 text-xs text-slate-400">{JSON.stringify(model.framework_metadata, null, 2)}</pre>}
           </Card>
         </div>
       )}

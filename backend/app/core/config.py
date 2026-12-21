@@ -29,6 +29,33 @@ class Settings(BaseSettings):
     # None = Secure flag on in production, off in development (plain-http localhost).
     AUTH_COOKIE_SECURE: Optional[bool] = None
     REFRESH_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7
+    # Browser sessions sign out after this many minutes without keyboard, pointer or touch
+    # input in any tab (a warning appears one minute before). 0 turns it off. Enforced by the
+    # web client; the server independently ends sessions unused for REFRESH_TOKEN_EXPIRE_MINUTES.
+    SESSION_IDLE_TIMEOUT_MINUTES: int = 30
+    # Refresh tokens are single-use (rotation). A used token presented again within this many
+    # seconds is treated as concurrent tabs refreshing at once and gets a sibling token; later
+    # reuse revokes the whole session as a stolen-token signal. 0 disables the allowance.
+    REFRESH_REUSE_GRACE_SECONDS: int = 30
+    # Two-factor authentication (TOTP). Secrets are encrypted at rest with a key derived from
+    # MFA_ENCRYPTION_KEY, or from SECRET_KEY when it is empty. Set it in production so that a
+    # SECRET_KEY rotation does not invalidate every enrolled authenticator.
+    MFA_ENCRYPTION_KEY: str = ""
+    MFA_ISSUER: str = "AEGIS"  # the account name authenticator apps show
+    MFA_CHALLENGE_MINUTES: int = 5  # time to enter the code after the password was accepted
+    # Passkeys and security keys (WebAuthn) as a faster second factor next to the authenticator app.
+    # WEBAUTHN_RP_ID is the domain a passkey is bound to (for example aegis.example.org: no scheme,
+    # no port; IP addresses are not allowed by browsers). Empty: outside production it is the host
+    # name the browser used, so http://localhost works without setup; in production passkeys stay
+    # off until it is set. A passkey made for one RP ID never works on another domain, which is
+    # what makes it resistant to phishing, so changing it later strands every registered passkey.
+    WEBAUTHN_RP_ID: str = ""
+    # Exact page origins allowed to use passkeys, comma-separated. Empty: https://<WEBAUTHN_RP_ID>.
+    WEBAUTHN_ORIGINS: str = ""
+    # Seed for the Ed25519 key that signs audit checkpoints (app/services/audit_checkpoint.py).
+    # Empty: derived from SECRET_KEY, so rotating SECRET_KEY changes the key and earlier
+    # checkpoints then verify only offline, against the public key they were issued with.
+    AUDIT_SIGNING_KEY: str = ""
 
     RATE_LIMIT_AUTH: str = "10/minute"  # login and password change (credential guessing)
     # /auth/refresh needs a valid signed refresh cookie, so it is not a guessing target;

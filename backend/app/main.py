@@ -9,6 +9,15 @@ from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 
 from app.api.routes import (
+    analysis,
+    case_continuity,
+    intel,
+    tradecraft,
+    sources_review,
+    products,
+    foresight,
+    bayes_chains,
+    argument_map,
     assessments,
     assets,
     audit,
@@ -18,6 +27,10 @@ from app.api.routes import (
     cross_source_comparison,
     cv_models,
     dashboard,
+    organization,
+    search,
+    saved_views,
+    watchlists,
     data_quality,
     demo,
     detections,
@@ -186,11 +199,38 @@ def create_app() -> FastAPI:
     app.include_router(assets.router, prefix=api_prefix)
     app.include_router(sensors.router, prefix=api_prefix)
     app.include_router(observations.router, prefix=api_prefix)
+    app.include_router(case_continuity.router, prefix=api_prefix)  # before investigations: fixed paths
+    app.include_router(case_continuity.handovers_router, prefix=api_prefix)
+    app.include_router(intel.case_router, prefix=api_prefix)  # before investigations: /compare
+    app.include_router(intel.warnings_router, prefix=api_prefix)
+    app.include_router(intel.requirements_router, prefix=api_prefix)
+    app.include_router(tradecraft.case_router, prefix=api_prefix)
+    app.include_router(tradecraft.judgments_router, prefix=api_prefix)
+    app.include_router(tradecraft.collection_router, prefix=api_prefix)
+    app.include_router(sources_review.sources_router, prefix=api_prefix)
+    app.include_router(sources_review.evidence_router, prefix=api_prefix)
+    app.include_router(sources_review.case_router, prefix=api_prefix)
+    app.include_router(sources_review.actors_router, prefix=api_prefix)
+    app.include_router(products.case_router, prefix=api_prefix)
+    app.include_router(products.products_router, prefix=api_prefix)
+    app.include_router(foresight.router, prefix=api_prefix)
+    app.include_router(bayes_chains.case_router, prefix=api_prefix)
+    app.include_router(bayes_chains.evidence_router, prefix=api_prefix)
+    app.include_router(argument_map.case_router, prefix=api_prefix)
+    app.include_router(argument_map.actors_router, prefix=api_prefix)
     app.include_router(investigations.router, prefix=api_prefix)
     app.include_router(risk_assessments.router, prefix=api_prefix)
     app.include_router(ingestion.router, prefix=api_prefix)
     app.include_router(audit.router, prefix=api_prefix)
     app.include_router(dashboard.router, prefix=api_prefix)
+    app.include_router(search.router, prefix=api_prefix)
+    app.include_router(organization.router, prefix=api_prefix)
+    app.include_router(watchlists.router, prefix=api_prefix)
+    app.include_router(saved_views.router, prefix=api_prefix)
+    app.include_router(analysis.router, prefix=api_prefix)
+    app.include_router(analysis.evidence_router, prefix=api_prefix)
+    app.include_router(analysis.tools_router, prefix=api_prefix)
+    app.include_router(watchlists.notifications_router, prefix=api_prefix)
     app.include_router(data_quality.router, prefix=api_prefix)
     app.include_router(correlation.router, prefix=api_prefix)
     app.include_router(evidence.router, prefix=api_prefix)

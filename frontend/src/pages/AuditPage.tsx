@@ -1,11 +1,65 @@
 import { useCallback, useEffect, useState } from 'react'
 import { governanceApi } from '../api/governance'
 import type { AuditRecord, Page } from '../types/api'
-import type { AuditFilters } from '../types/governance'
+import type { AuditChainReport, AuditFilters } from '../types/governance'
 import { DataTable, Pagination } from '../components/tables/DataTable'
+import { CheckpointPanel } from '../components/audit/CheckpointPanel'
 import { Button, Card, EmptyState, ErrorState, Field, Modal, PageHeader, Spinner, StatusPill, inputClass } from '../components/ui/Primitives'
 
 const EMPTY: AuditFilters = { outcome: '' }
+
+/** Recompute the organization's audit hash chain on demand and show the head to keep elsewhere. */
+function IntegrityPanel() {
+  const [report, setReport] = useState<AuditChainReport | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  async function verify() {
+    setBusy(true)
+    setError(null)
+    try {
+      setReport(await governanceApi.auditIntegrity())
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Verification failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card className="mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">Tamper evidence</h3>
+          <p className="mt-1 text-xs text-slate-400">
+            Each record is linked to the previous one by a SHA-256 hash. Verifying recomputes the whole chain: an edited,
+            deleted, inserted or reordered record breaks it.
+          </p>
+        </div>
+        <Button onClick={verify} disabled={busy}>{busy ? 'Verifying…' : 'Verify integrity'}</Button>
+      </div>
+      {error && <div className="mt-3"><ErrorState message={error} /></div>}
+      {report && (
+        <div className="mt-3 space-y-2 text-sm" role="status">
+          {report.intact ? (
+            <div className="rounded-md border border-status-good/30 bg-status-good/10 px-3 py-2 text-status-good">
+              Intact: all {report.rows_checked} chained records verified.
+            </div>
+          ) : (
+            <div className="rounded-md border border-status-critical/30 bg-status-critical/10 px-3 py-2 text-status-critical">
+              BROKEN at record {report.first_failure?.seq}: {report.first_failure?.detail}
+              {report.first_failure?.audit_id && <span className="font-mono"> ({report.first_failure.audit_id})</span>}
+            </div>
+          )}
+          <div className="text-xs text-slate-400">
+            Head: link <span className="font-mono text-slate-200">{report.head_seq}</span>, hash{' '}
+            <span className="break-all font-mono text-slate-200">{report.head_hash}</span>. Keep a copy outside the database
+            (a ticket or e-mail): comparing it later reveals a history rewritten in full.
+            {report.unchained_rows > 0 && ` ${report.unchained_rows} older records predate the chain and are not covered.`}
+          </div>
+        </div>
+      )}
+    </Card>
+  )
+}
 
 /** Audit explorer. Org-scoped on the server; administrators only (AUDIT_READ). */
 export function AuditPage() {
@@ -31,8 +85,10 @@ export function AuditPage() {
     <div>
       <PageHeader
         title="Audit Explorer"
-        description="Append-oriented record of significant actions in your organization. It is NOT tamper-proof: application code cannot edit or delete rows, but a database administrator can. Administrators only; other organizations' and system-level rows are never shown."
+        description="Append-only record of significant actions in your organization, hash-chained so tampering is detectable. Application code cannot edit or delete rows; a database administrator could, but not without breaking the chain. Administrators only; other organizations' and system-level rows are never shown."
       />
+      <IntegrityPanel />
+      <CheckpointPanel />
       <Card className="mb-4">
         <form onSubmit={apply} className="grid grid-cols-1 gap-3 md:grid-cols-4">
           <Field label="Action (exact)">
@@ -88,6 +144,8 @@ export function AuditPage() {
             <div><dt className="inline text-slate-500">Action / outcome: </dt><dd className="inline">{selected.action} / {selected.outcome}</dd></div>
             <div><dt className="inline text-slate-500">Resource: </dt><dd className="inline font-mono">{selected.target_type ?? '--'} {selected.target_id ?? ''}</dd></div>
             <div><dt className="inline text-slate-500">Request id: </dt><dd className="inline font-mono">{selected.request_id ?? '--'}</dd></div>
+            <div><dt className="inline text-slate-500">Chain link: </dt><dd className="inline font-mono">{selected.chain_seq ?? 'not chained (older record)'}</dd></div>
+            {selected.record_hash && <div><dt className="inline text-slate-500">Record hash: </dt><dd className="inline break-all font-mono">{selected.record_hash}</dd></div>}
           </dl>
           <div className="mt-3 text-xs text-slate-500">Details (secrets are redacted before storage)</div>
           <pre className="mt-1 max-h-64 overflow-auto rounded-sm bg-charcoal-900 p-3 text-xs text-slate-300">{JSON.stringify(selected.context_metadata, null, 2)}</pre>

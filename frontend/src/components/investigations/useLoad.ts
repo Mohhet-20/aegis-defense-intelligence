@@ -6,7 +6,8 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<unknown>(null)
   const [loading, setLoading] = useState(true)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // The caller supplies the dependency list (like useEffect's), so it cannot be a literal here.
+  // eslint-disable-next-line react-hooks/exhaustive-deps, react-hooks/use-memo
   const run = useCallback(fn, deps)
   const reload = useCallback(() => {
     setLoading(true)

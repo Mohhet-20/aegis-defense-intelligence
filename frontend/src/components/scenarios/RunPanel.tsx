@@ -64,7 +64,7 @@ export function RunPanel({ runId, metricDocs, canRun, onRetried }: { runId: stri
             </table>
             <p className="mb-3 text-xs text-slate-500">Re-running with the same scenario version, parameters and seed reproduces this result exactly (same hash).</p>
             <details className="mb-3"><summary className="cursor-pointer text-xs text-slate-400">Configuration snapshot</summary>
-              <pre className="mt-2 max-h-64 overflow-auto rounded-sm bg-charcoal-900 p-3 text-xs text-slate-300">{JSON.stringify(snap, null, 2)}</pre>
+              <pre tabIndex={0} className="mt-2 max-h-64 overflow-auto rounded-sm bg-charcoal-900 p-3 text-xs text-slate-300">{JSON.stringify(snap, null, 2)}</pre>
             </details>
             {res && r.run_kind === 'simulation' && (
               <>
@@ -79,7 +79,7 @@ export function RunPanel({ runId, metricDocs, canRun, onRetried }: { runId: stri
                 )}
                 {res.preview.length > 0 && (
                   <details className="mt-2"><summary className="cursor-pointer text-xs text-slate-400">Preview of simulated records ({Math.min(res.preview.length, 20)} of {res.preview.length} shown; all marked synthetic)</summary>
-                    <div className="mt-2 overflow-x-auto"><table className="text-xs text-slate-300"><caption className="sr-only">Preview of simulated records</caption>
+                    <div className="mt-2 overflow-x-auto focus-visible:outline-2 focus-visible:outline-accent-400" tabIndex={0} role="region" aria-label="Scrollable table"><table className="text-xs text-slate-300"><caption className="sr-only">Preview of simulated records</caption>
                       <thead><tr>{Object.keys(res.preview[0]).map((k) => <th key={k} scope="col" className="pr-3 text-left font-medium text-slate-500">{k}</th>)}</tr></thead>
                       <tbody>{res.preview.slice(0, 20).map((row, i) => <tr key={i}>{Object.values(row).map((v, j) => <td key={j} className="pr-3">{fmt(v)}</td>)}</tr>)}</tbody>
                     </table></div>

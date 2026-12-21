@@ -19,6 +19,11 @@ export default tseslint.config(
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
+      // eslint-plugin-react-hooks 7 adds React Compiler rules. This one flags the common
+      // "set loading, then fetch" effect used by ~30 data-loading pages; that pattern is correct
+      // (one extra render at most) and those pages are verified by the browser route walk, so it
+      // stays off rather than rewriting working pages. Every other compiler rule is enforced.
+      'react-hooks/set-state-in-effect': 'off',
       'react-refresh/only-export-components': [
         'warn',
         { allowConstantExport: true },

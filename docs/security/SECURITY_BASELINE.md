@@ -17,9 +17,13 @@ checked against the actual code in this repository, not aspirational.
   password correctness.
 - **IMPLEMENTED**: rate limiting on `/auth/login` via `slowapi`
   (`RATE_LIMIT_AUTH`, default 10/minute per client IP).
-- **NOT IMPLEMENTED**: token revocation before expiry (no blocklist) —
-  see `ARCHITECTURE_DECISIONS.md`'s JWT trade-off note. **NOT
-  IMPLEMENTED**: SSO/OIDC, MFA.
+- **IMPLEMENTED**: revocation before expiry -- every token is tied to a
+  server-side session (`sid`), checked on each request; refresh tokens are
+  single-use with reuse detection (`AUTHENTICATION_AND_AUTHORIZATION.md`).
+- **IMPLEMENTED**: TOTP two-factor sign-in with recovery codes, opt-in per user or required per role by organization policy (enforced server-side).
+- **IMPLEMENTED**: optional separation of duties for assessments (an author cannot publish their own; organization review policy).
+- **IMPLEMENTED**: passkeys and security keys (WebAuthn) as a second factor next to the authenticator app; origin-bound, single-use challenges, clone detection.
+- **NOT IMPLEMENTED**: SSO/OIDC; passwordless sign-in; a policy that *requires* a passkey (codes remain accepted).
 
 ## Authorization
 
@@ -92,14 +96,15 @@ checked against the actual code in this repository, not aspirational.
   to update or delete an `AuditRecord` — not "blocked by permission,"
   genuinely absent from the router.
 - **Explicit distinction (Section 16 requirement)**: this is an
-  **append-oriented application audit log**, not a cryptographically
-  tamper-evident one. There is no hash-chaining, no write-once storage
-  backend, and no cryptographic signing of audit entries. A database
-  administrator with direct DB access could alter rows; this system
-  does not defend against that threat model. If a tamper-evident
-  requirement ever applies, it needs its own dedicated implementation
-  and its own test proving the property — not a claim resting on "it's
-  append-only in the application layer."
+  **append-only, hash-chained audit log**: tamper-*evident*, not
+  tamper-*proof*. Each row carries the SHA-256 of its content and of the
+  previous row in its organization's chain, so an edited, deleted,
+  inserted or reordered row is detected by `GET /audit/integrity` and
+  `scripts/verify_audit_chain.py` (proved by `tests/test_audit_chain.py`).
+  There is no write-once storage backend and no signing key: a database
+  administrator could rewrite rows *and* recompute every hash, which only
+  a chain head kept outside the database reveals (procedure in
+  `AUDIT_GOVERNANCE.md`).
 
 ## Data retention, backup strategy
 

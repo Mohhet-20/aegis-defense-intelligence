@@ -59,6 +59,10 @@ class EvidenceResponse(BaseModel):
     processing_version: Optional[str] = None
     supersedes_evidence_id: Optional[str] = None
     superseded_by_evidence_id: Optional[str] = None
+    # Admiralty grading (additive): source reliability A-F, information credibility 1-6
+    source_reliability: Optional[str] = None
+    info_credibility: Optional[str] = None
+    graded_at: Optional[datetime] = None
     created_by_user_id: Optional[str]
     created_at: datetime
     updated_at: datetime

@@ -59,7 +59,7 @@ class Assessment(Base, UUIDPrimaryKeyMixin, TimestampMixin, OrgScopedMixin):
     author_user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     # Set only when a later Assessment explicitly supersedes this one --
     # never set automatically; always a deliberate analyst action
-    # (assessment_service.supersede()).
+    # (assessment_service.supersede_assessment(), POST /assessments/{id}/supersede).
     superseded_by_assessment_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("assessments.id", ondelete="SET NULL"), nullable=True)
 
 

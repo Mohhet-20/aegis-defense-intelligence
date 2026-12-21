@@ -61,7 +61,11 @@ export function EvaluationWorkspacePage() {
   useEffect(() => {
     api.cvModels.list(1, 50).then((d) => {
       setModels(d.items)
-      const preferred = d.items.find((m) => m.adapter_key === 'ssd_mobilenet_v1_coco') ?? d.items[0]
+      // Most accurate real detector first, then the lighter SSD, then whatever is registered.
+      const preferred =
+        d.items.find((m) => m.adapter_key === 'yolox_tiny_coco') ??
+        d.items.find((m) => m.adapter_key === 'ssd_mobilenet_v1_coco') ??
+        d.items[0]
       if (preferred) setModelId(preferred.id)
     })
   }, [])

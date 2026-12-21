@@ -84,3 +84,11 @@ def test_protected_route_without_token_is_401(client, seeded_users):
 def test_protected_route_with_garbage_token_is_401(client, seeded_users):
     response = client.get("/api/v1/auth/me", headers={"Authorization": "Bearer not-a-real-token"})
     assert response.status_code == 401
+
+
+def test_me_reports_the_idle_timeout(client, tokens, auth_header, monkeypatch):
+    from app.core.config import get_settings
+
+    assert client.get("/api/v1/auth/me", headers=auth_header(tokens, "analyst")).json()["idle_timeout_minutes"] == 30
+    monkeypatch.setattr(get_settings(), "SESSION_IDLE_TIMEOUT_MINUTES", -5)  # nonsense clamps to "off"
+    assert client.get("/api/v1/auth/me", headers=auth_header(tokens, "analyst")).json()["idle_timeout_minutes"] == 0

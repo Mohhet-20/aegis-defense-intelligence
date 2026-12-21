@@ -121,8 +121,11 @@ def test_migration_matches_orm_and_round_trips_with_legacy_data(tmp_path):
     from app.models.mlops import ExperimentBaseline, ExperimentRun, ModelLifecycleEvent, MonitoringSnapshot, ReviewSignal
 
     cfg = _alembic(tmp_path)
-    heads = ScriptDirectory.from_config(cfg).get_heads()
-    assert heads == ["c16r3p0rt01"], heads  # the reporting migration is the head; the revision must remain its ancestor
+    script = ScriptDirectory.from_config(cfg)
+    heads = script.get_heads()
+    assert len(heads) == 1, heads  # one linear history
+    # the MLOps revision must remain an ancestor of whatever the head is now
+    assert "b15e0ps0001" in {rev.revision for rev in script.walk_revisions("base", heads[0])}
     assert ScriptDirectory.from_config(cfg).get_revision("c16r3p0rt01").down_revision == "b15e0ps0001"
     settings = get_settings()
     old = settings.DATABASE_URL

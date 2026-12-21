@@ -42,9 +42,15 @@ draft --------> in_review --------> published --------> archived
   for more work before publishing.
 - `published -> draft` is refused -- once published, a correction is a
   new version (via `update_assessment()`, which still works on a
-  published assessment) or a whole new assessment via `supersede()`,
+  published assessment) or a whole new assessment via supersession (below),
   never a reopened draft.
 - `archived` is terminal -- nothing moves out of it.
+- **Separation of duties (optional):** with *Access Administration → Review policy → Require a
+  second person to publish* on (`organization.assessment_two_person_publish`), the assessment's
+  author cannot make the `in_review -> published` move (403); a colleague with
+  `assessment:manage` does, and the audit log records who. It binds administrators too, applies
+  only to publishing, and leaves assessments already published alone
+  (`backend/tests/test_review_policy.py`).
 
 Tested exhaustively, including both allowed transitions and three
 different refused ones, in
@@ -105,14 +111,30 @@ list (`test_evidence_traceability_supporting_and_contradicting`).
 
 ## Supersession
 
-`supersede_assessment(old, new, actor_user_id)` sets
-`old.superseded_by_assessment_id = new.id` and writes an
-`assessment.supersede` audit record. This is a deliberate ANALYST
-action, never automatic -- nothing in `update_assessment()` or
-`create_assessment()` ever sets this field as a side effect. (No
-dedicated API route wraps this function yet -- see "What this does NOT
-do" below; the service function exists and is directly testable, but
-exposing it as a one-click frontend/API action is deferred.)
+When new information changes a published judgment, an analyst opens it and chooses
+**Supersede with a new draft** (`POST /assessments/{id}/supersede`, `assessment:manage`), giving
+a reason. `supersede_assessment()` then, in one transaction:
+
+1. creates a new `draft` (version 1, authored by the analyst) copied from the old assessment's
+   content -- title, question, scope, summary, assumptions, information gaps, confidence and its
+   rationale -- and copies its evidence links, so the revision starts from the same citations;
+2. claims the old one with `UPDATE ... WHERE superseded_by_assessment_id IS NULL`, so two
+   analysts superseding at the same moment get one new draft and one `409`, never two;
+3. snapshots the old one into its version history with `change_note = "Superseded: <reason>"`;
+4. audits `assessment.supersede` (with the reason) on the old and `assessment.create` on the new.
+
+Only a `published` or `archived` assessment can be superseded; a draft or one in review is
+edited directly. The old assessment keeps its status and content as they were published -- the
+record of what was concluded and when -- and from then on accepts **status changes only** (so it
+can be archived); content edits and new evidence links are refused with a pointer to the
+replacement. Both pages link to each other ("Superseded ... Open the replacement" /
+"Replaces an earlier assessment") and can show, field by field, what the written judgment
+changed between the two; the workspace list marks superseded ones. This is a
+deliberate analyst action, never automatic: nothing else sets `superseded_by_assessment_id`.
+
+The assessment page shows the history as changes: for each version, the fields that differ from
+the next version (or from the current state, for the latest), before and after, newest first,
+with the stored snapshot one click away (`frontend/src/pages/assessmentHistory.ts`).
 
 ## What this does NOT do
 
@@ -120,14 +142,9 @@ No automatic conclusion generation -- `summary`/`confidence_level`/
 `confidence_rationale` are always exactly what was submitted through
 the API, never computed from the linked evidence. No numeric
 confidence score (see `docs/analytics/
-CONFIDENCE_AND_SOURCE_RELIABILITY.md`). No API route for
-`supersede_assessment()` yet -- the service function is implemented and
-unit-testable, but Section 12's "create a new version that supersedes
-an old one" workflow is only reachable today by an analyst creating a
-new `Assessment` and someone with direct service/future-route access
-calling `supersede_assessment()`; wiring a `POST
-/assessments/{id}/supersede` endpoint is reasonable follow-up,
-documented here rather than silently assumed to exist. No deletion of
+CONFIDENCE_AND_SOURCE_RELIABILITY.md`). No merging of two
+assessments, and no "un-supersede": a mistaken supersession stays in the record (and the audit
+log); the unwanted draft is simply never published. No deletion of
 an assessment or a revision -- both are permanent, append-only records.
 
 ## Tests
@@ -141,3 +158,9 @@ traceability, nonexistent-reference rejection, duplicate-link
 idempotency, assumptions/information_gaps stored verbatim, and two
 API-level tests (`viewer` blocked from `PATCH`, revision history
 visible through `GET /assessments/{id}/revisions`).
+
+`backend/tests/test_assessment_supersede.py` (8 tests): the copy and two-way links, the
+reason in the version history and the audit log, status-only changes afterwards, a second
+supersession (`409`), a concurrent claim that loses without leaving an orphan draft, refusal
+for drafts and assessments in review, reason validation, and `viewer` / other-organization
+refusal.

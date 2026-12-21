@@ -21,6 +21,7 @@ export const NAV_GROUPS: NavGroup[] = [
     description: 'Sources, file ingestion with provenance, data quality and rule-based event correlation.',
     items: [
       { to: '/events', label: 'Events' },
+      { to: '/watchlists', label: 'Watchlists' },
       { to: '/sources', label: 'Data Sources' },
       { to: '/ingestion', label: 'Ingestion Center' },
       { to: '/data-quality', label: 'Data Quality' },
@@ -42,8 +43,20 @@ export const NAV_GROUPS: NavGroup[] = [
     title: 'Investigations & fusion',
     description: 'Cases, evidence, analyst-reviewed relationships, conflicts, assessments and the cited copilot.',
     items: [
+      { to: '/my-work', label: 'My Work' },
+      { to: '/calendar', label: 'Calendar' },
+      { to: '/stale', label: 'Stale Cases' },
+      { to: '/workload', label: 'Workload' },
       { to: '/investigations', label: 'Investigations' },
+      { to: '/investigations/compare', label: 'Compare Cases' },
       { to: '/fusion', label: 'Intelligence Fusion' },
+      { to: '/warnings', label: 'Indicators & Warnings' },
+      { to: '/requirements', label: 'Requirements' },
+      { to: '/collection', label: 'Collection Plan' },
+      { to: '/calibration', label: 'Calibration' },
+      { to: '/intel-sources', label: 'Source Registry' },
+      { to: '/actors', label: 'Actor Index' },
+      { to: '/products', label: 'Products' },
       { to: '/fusion/evidence', label: 'Evidence Library' },
       { to: '/fusion/relationships', label: 'Relationships' },
       { to: '/fusion/conflicts', label: 'Conflict Review' },
@@ -55,7 +68,7 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     title: 'Computer vision & tracking',
-    description: 'Private media, a real pretrained detector (SSD-MobileNet) and baselines, human review of detections, multi-object tracking.',
+    description: 'Private media, real pretrained detectors (YOLOX, SSD-MobileNet) and baselines, human review of detections, multi-object tracking.',
     items: [
       { to: '/cv', label: 'Computer Vision' },
       { to: '/cv/media', label: 'Media Library' },
@@ -124,6 +137,8 @@ export const NAV_GROUPS: NavGroup[] = [
     title: 'Administration',
     description: 'System health, audit trail, accounts and roles, data lifecycle and security settings.',
     items: [
+      { to: '/account', label: 'My Account' },
+      { to: '/notifications', label: 'Notifications' },
       { to: '/health', label: 'System Health' },
       { to: '/audit', label: 'Audit Explorer', adminOnly: true },
       { to: '/admin/access', label: 'Access Administration', adminOnly: true },

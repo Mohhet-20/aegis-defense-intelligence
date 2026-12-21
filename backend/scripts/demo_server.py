@@ -36,6 +36,8 @@ from app.core.demo import DEMO_PASSWORD  # noqa: E402
 from app.core.security_config import DEFAULT_SECRET  # noqa: E402
 
 SHOWCASE_PHOTOS = 3
+# Real detectors in order of accuracy on the COCO sample; the showcase uses the first one installed.
+REAL_DETECTOR_PREFERENCE = ("yolox_tiny_coco", "ssd_mobilenet_v1_coco")
 
 
 def log(msg: str) -> None:
@@ -85,15 +87,19 @@ def wait_ready(base: str, proc: subprocess.Popen, timeout: float = 120) -> None:
 
 
 def load_real_detector_showcase(base: str, eval_dir: Path) -> None:
-    """Real SSD-MobileNet output on real photos, plus a real-image evaluation run."""
-    c = httpx.Client(base_url=f"{base}/api/v1", timeout=300)
+    """Real detector output on real photos, plus a real-image evaluation of every installed real detector."""
+    # A 200-photo YOLOX evaluation takes minutes on a free-tier CPU share.
+    c = httpx.Client(base_url=f"{base}/api/v1", timeout=1200)
     token = c.post("/auth/login", json={"username_or_email": "admin", "password": DEMO_PASSWORD}).json()["access_token"]
     c.headers["Authorization"] = f"Bearer {token}"
-    ssd = [m for m in c.get("/cv/models").json()["items"] if m["adapter_key"] == "ssd_mobilenet_v1_coco"]
-    if not ssd:
+    models = {m["adapter_key"]: m for m in c.get("/cv/models").json()["items"]}
+    # The most accurate installed detector first; the lighter SSD is the fallback.
+    real = [models[k] for k in REAL_DETECTOR_PREFERENCE if k in models]
+    if not real:
         log("real detector not registered; skipping the real-photo showcase")
         return
-    model_id = ssd[0]["id"]
+    model_id = real[0]["id"]
+    log(f"real-photo showcase uses {real[0]['adapter_key']}")
     manifest_file = eval_dir / "coco_val2017_subset" / "manifest.json"
     if not manifest_file.is_file():
         log("COCO sample not installed (scripts/fetch_eval_data.py); skipping the real-photo showcase")
@@ -113,10 +119,13 @@ def load_real_detector_showcase(base: str, eval_dir: Path) -> None:
         job = c.post("/inference/jobs", json={"media_asset_id": media.json()["id"], "model_record_id": model_id,
                                               "job_type": "image_detection"})
         log(f"real detector on {name}: job {job.json().get('status', job.status_code)}")
-    run_ = c.post("/evaluation/runs", json={"model_record_id": model_id, "dataset": "coco_val2017_subset",
-                                           "sample_count": 200})
-    body = run_.json()
-    log(f"real-image evaluation: status {run_.status_code}, mAP@0.5 {(body.get('metrics_detail') or {}).get('map50')}")
+    # Most accurate last, so it is the "latest result" the evaluation page leads with.
+    for m in reversed(real):
+        run_ = c.post("/evaluation/runs", json={"model_record_id": m["id"], "dataset": "coco_val2017_subset",
+                                               "sample_count": 200})
+        body = run_.json()
+        log(f"real-image evaluation of {m['adapter_key']}: status {run_.status_code}, "
+            f"mAP@0.5 {(body.get('metrics_detail') or {}).get('map50')}")
 
 
 def main() -> int:

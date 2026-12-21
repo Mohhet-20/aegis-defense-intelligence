@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.db.base import new_uuid
 from app.models.audit import AuditRecord
+from app.services import audit_chain
 
 logger = logging.getLogger("aegis.audit")
 
@@ -68,7 +70,11 @@ def record(
     # closed"). There is no silent best-effort path except the explicit
     # authz.denied recorder in app/core/security.py, which is allowed to
     # fail without masking the 403.
+    now = datetime.now(timezone.utc)
     entry = AuditRecord(
+        id=new_uuid(),
+        created_at=now,
+        updated_at=now,
         action=action,
         actor_user_id=actor_user_id,
         organization_id=organization_id,
@@ -76,8 +82,10 @@ def record(
         target_id=target_id,
         outcome=outcome,
         request_id=request_id,
-        context_metadata=redact(context_metadata or {}),
+        context_metadata=audit_chain.canonical_metadata(redact(context_metadata or {})),
     )
+    # Next link of the organization's hash chain (tamper evidence; app/services/audit_chain.py).
+    audit_chain.link(db, entry)
     db.add(entry)
     db.flush()
     return entry

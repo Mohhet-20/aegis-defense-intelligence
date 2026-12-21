@@ -202,7 +202,7 @@ export function MapExplorerPage() {
             server, or a public provider's URL template per that provider's own usage policy). The map cannot render tiles without one, but every located record is
             still queryable below via the accessible list view.
           </p>
-          <button onClick={() => setShowList(true)} className="mt-3 rounded-md bg-accent-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-400">
+          <button onClick={() => setShowList(true)} className="mt-3 rounded-md bg-accent-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-700">
             Open accessible list view
           </button>
         </Card>

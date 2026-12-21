@@ -126,7 +126,7 @@ export function EventDetailPage() {
 
         <Card className="md:col-span-2">
           <h2 className="mb-2 text-sm font-semibold text-slate-200">Raw attributes</h2>
-          <pre className="overflow-x-auto rounded-md bg-navy-950 p-3 text-xs text-slate-400">
+          <pre tabIndex={0} className="overflow-x-auto rounded-md bg-navy-950 p-3 text-xs text-slate-400">
             {JSON.stringify(event.attributes, null, 2)}
           </pre>
         </Card>
@@ -149,7 +149,7 @@ export function EventDetailPage() {
                   />
                 )}
                 <h3 className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Original payload</h3>
-                <pre className="overflow-x-auto rounded-md bg-navy-950 p-3 text-xs text-slate-400">
+                <pre tabIndex={0} className="overflow-x-auto rounded-md bg-navy-950 p-3 text-xs text-slate-400">
                   {JSON.stringify(rawRecord.payload, null, 2)}
                 </pre>
               </>

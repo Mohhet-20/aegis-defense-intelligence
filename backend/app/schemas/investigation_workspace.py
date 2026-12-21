@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.investigation import _plausible_due_date  # same rule as investigation due dates
 
 
 class TransitionRequest(BaseModel):
@@ -19,6 +20,56 @@ class ReasonRequest(BaseModel):
 class MemberRequest(BaseModel):
     user_id: str = Field(min_length=1, max_length=36)
     role: str = "member"
+
+
+class MentionableUser(BaseModel):
+    id: str
+    username: str
+    display_name: str
+
+
+class TaskCreateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    assignee_user_id: Optional[str] = Field(default=None, max_length=36)
+    due_date: Optional[date] = None
+
+    @field_validator("due_date")
+    @classmethod
+    def _check_due(cls, v: Optional[date]) -> Optional[date]:
+        return _plausible_due_date(v)
+
+
+class TaskUpdateRequest(BaseModel):
+    """Leave a field out to keep it; send null to clear the assignee or due date."""
+    title: Optional[str] = Field(default=None, min_length=1, max_length=300)
+    assignee_user_id: Optional[str] = Field(default=None, max_length=36)
+    due_date: Optional[date] = None
+    done: Optional[bool] = None
+
+    @field_validator("due_date")
+    @classmethod
+    def _check_due(cls, v: Optional[date]) -> Optional[date]:
+        return _plausible_due_date(v)
+
+
+class TaskResponse(BaseModel):
+    id: str
+    investigation_id: str
+    title: str
+    assignee_user_id: Optional[str]
+    due_date: Optional[date]
+    done_at: Optional[datetime]
+    done_by_user_id: Optional[str]
+    created_by_user_id: Optional[str]
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class FollowState(BaseModel):
+    following: bool
+    follower_count: int
 
 
 class MemberResponse(BaseModel):
@@ -95,6 +146,9 @@ class EvidenceDetailResponse(BaseModel):
     processing_version: Optional[str]
     supersedes_evidence_id: Optional[str]
     superseded_by_evidence_id: Optional[str]
+    source_reliability: Optional[str] = None
+    info_credibility: Optional[str] = None
+    graded_at: Optional[datetime] = None
     created_by_user_id: Optional[str]
     created_at: datetime
     model_config = {"from_attributes": True}
@@ -168,6 +222,8 @@ class NoteResponse(BaseModel):
     resolved_by_user_id: Optional[str]
     resolved_at: Optional[datetime]
     version: int
+    pinned_at: Optional[datetime] = None
+    pinned_by_user_id: Optional[str] = None
     created_at: datetime
     updated_at: datetime
     model_config = {"from_attributes": True}
@@ -182,3 +238,45 @@ class NoteRevisionResponse(BaseModel):
     change_summary: Optional[str]
     created_at: datetime
     model_config = {"from_attributes": True}
+
+
+class RelationCreateRequest(BaseModel):
+    to_investigation_id: str = Field(min_length=1, max_length=36)
+    kind: str = "related"
+    note: str = Field(default="", max_length=300)
+
+    @field_validator("kind")
+    @classmethod
+    def _kind(cls, v: str) -> str:
+        from app.models.investigation_workspace import RELATION_KINDS
+
+        if v not in RELATION_KINDS:
+            raise ValueError(f"kind must be one of {RELATION_KINDS}")
+        return v
+
+
+class RelatedInvestigation(BaseModel):
+    id: str
+    title: str
+    status: str
+    priority: str
+
+
+class RelationResponse(BaseModel):
+    id: str
+    kind: str
+    direction: str  # outgoing: made from this case; incoming: made from the other one
+    label: str
+    note: str
+    created_at: datetime
+    other: RelatedInvestigation
+
+
+class RelationList(BaseModel):
+    items: list[RelationResponse]
+    hidden_count: int  # links to cases the caller cannot open: counted, never named
+
+
+class FollowUpRequest(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=300)
+    copy_open_tasks: bool = True

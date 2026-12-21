@@ -172,7 +172,8 @@ def test_security_config_endpoint_has_no_secret_values(client, seeded_users, tok
     assert s.SECRET_KEY not in blob and "sk-live-SUPERSECRET-abc" not in blob and "DATABASE_URL" not in blob
     body = r.json()
     assert body["secrets_configured"]["copilot_api_key_set"] is True
-    assert "multi-factor authentication" in body["not_implemented"]
+    assert "single sign-on (OIDC/SAML)" in body["not_implemented"]
+    assert not any("two-factor" in item for item in body["not_implemented"])
     assert all({"id", "severity", "title", "recommendation"} <= set(f) for f in body["findings"])
     for role in ("analyst", "investigator", "viewer"):
         assert client.get(f"{API}/security/config", headers=auth_header(tokens, role)).status_code == 403

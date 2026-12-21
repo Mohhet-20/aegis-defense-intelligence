@@ -15,11 +15,18 @@
 
   --color-accent-400: #60a5fa;
   --color-accent-500: #3b82f6;
+  /* Solid fills under white text: 5.2:1 and 6.7:1 (WCAG AA needs 4.5:1; accent-500 is 3.7:1). */
+  --color-accent-600: #2563eb;
+  --color-accent-700: #1d4ed8;
+
+  /* Muted text. Tailwind's slate-500 (#64748b) is 3.1-4.1:1 on these dark surfaces; this keeps
+     the same hue and passes WCAG AA (>= 4.5:1) on every surface up to charcoal-700. */
+  --color-slate-500: #8590a3;
 
   --color-status-good: #22c55e;
   --color-status-warning: #eab308;
   --color-status-serious: #f97316;
-  --color-status-critical: #ef4444;
+  --color-status-critical: #f87171; /* red-400: >= 4.7:1 as text on every dark surface, tinted or not (#ef4444 was 4.08 on a tinted card) */
 
   --font-sans: Inter, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
@@ -57,4 +64,106 @@ body {
 
 .scrollbar-thin {
   scrollbar-width: thin;
+}
+
+/*
+  Text links must be recognisable without relying on colour alone (WCAG 1.4.1).
+  Accent links carry a soft underline that strengthens on hover/focus; a
+  utility such as `no-underline` still overrides this because it lives in a
+  later layer.
+*/
+@layer base {
+  a.text-accent-400,
+  a.text-accent-300 {
+    text-decoration-line: underline;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  a.text-accent-400:hover,
+  a.text-accent-400:focus-visible,
+  a.text-accent-300:hover,
+  a.text-accent-300:focus-visible {
+    text-decoration-color: currentColor;
+  }
+}
+
+/*
+  Chart and graph marks that are set in SVG/inline styles (attributes cannot follow
+  Tailwind classes). Dark values are the original hues; light values keep >= 3:1
+  against white (WCAG 1.4.11, non-text contrast).
+*/
+:root {
+  color-scheme: dark;
+  --mark-sky: #38bdf8;
+  --mark-emerald: #34d399;
+  --mark-amber: #fbbf24;
+  --mark-amber-strong: #f59e0b;
+  --mark-red: #f87171;
+  --mark-orange: #fb923c;
+  --mark-violet: #a78bfa;
+  --mark-slate: #94a3b8;
+  --mark-ring: #ffffff;
+}
+
+/*
+  Light theme. Every Tailwind utility resolves to a --color-* variable, so swapping
+  the variables re-themes the app: surfaces become light, the slate ramp becomes the
+  text ink ramp (slate-100 is still "strongest text"), and accent/status inks are
+  darkened. Every text token here was checked at >= 4.5:1 against every surface it
+  sits on (worst case charcoal-700, #e2e7ee); the axe audit runs in both themes.
+*/
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --color-navy-600: #cdd5e0;
+  --color-navy-700: #dde3eb;
+  --color-navy-800: #eef1f5;
+  --color-navy-900: #ffffff;
+  --color-navy-950: #f4f6f9;
+
+  --color-charcoal-500: #aab4c2;
+  --color-charcoal-600: #cdd5e0;
+  --color-charcoal-700: #e2e7ee;
+  --color-charcoal-800: #ffffff;
+  --color-charcoal-900: #eef1f5;
+
+  --color-slate-50: #0b1220;
+  --color-slate-100: #0f172a;
+  --color-slate-200: #1e293b;
+  --color-slate-300: #334155;
+  --color-slate-400: #475569;
+  --color-slate-500: #566275;
+  --color-slate-600: #8a96a8;
+  --color-slate-700: #b8c2cf;
+
+  --color-accent-300: #1e40af;
+  --color-accent-400: #1d4ed8;
+  --color-accent-500: #1d4ed8;
+
+  --color-red-300: #b91c1c;
+  --color-red-400: #b91c1c;
+  --color-red-950: #fef2f2;
+  --color-green-300: #166534;
+  --color-amber-300: #854d0e;
+  --color-amber-400: #854d0e;
+  --color-yellow-300: #854d0e;
+  --color-yellow-500: #a16207;
+  --color-sky-300: #0369a1;
+  --color-sky-400: #0369a1;
+
+  --color-status-good: #166534;
+  --color-status-warning: #854d0e;
+  --color-status-serious: #9a3412;
+  --color-status-critical: #b91c1c;
+
+  --mark-sky: #0284c7;
+  --mark-emerald: #047857;
+  --mark-amber: #b45309;
+  --mark-amber-strong: #b45309;
+  --mark-red: #dc2626;
+  --mark-orange: #c2410c;
+  --mark-violet: #7c3aed;
+  --mark-slate: #64748b;
+  --mark-ring: #0f172a;
 }

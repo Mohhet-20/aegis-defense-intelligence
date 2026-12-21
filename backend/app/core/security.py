@@ -4,6 +4,8 @@ and JWT issuance/verification. Every protected route depends on
 """
 from __future__ import annotations
 
+import uuid
+
 import enum
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -514,7 +516,8 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
-def _create_token(subject: str, role: str, expires_delta: timedelta, token_type: str, token_version: int = 0) -> str:
+def _create_token(subject: str, role: str, expires_delta: timedelta, token_type: str, token_version: int = 0,
+                  extra: Optional[dict[str, Any]] = None) -> str:
     now = datetime.now(timezone.utc)
     payload: dict[str, Any] = {
         "sub": subject,
@@ -523,16 +526,35 @@ def _create_token(subject: str, role: str, expires_delta: timedelta, token_type:
         "tv": int(token_version),
         "iat": now,
         "exp": now + expires_delta,
+        **(extra or {}),
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def create_access_token(user_id: str, role: str, token_version: int = 0) -> str:
-    return _create_token(user_id, role, timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES), "access", token_version)
+def create_access_token(user_id: str, role: str, token_version: int = 0, session_id: Optional[str] = None,
+                        enrolment_only: bool = False) -> str:
+    """`session_id` (claim `sid`) ties the token to a sign-in session: revoking the session stops it at once.
+    `enrolment_only` (claim `enrol`) limits the token to setting up two-factor sign-in, for users whose
+    role the organization's policy requires it of (app/services/security_policy_service.py)."""
+    extra: dict[str, Any] = {}
+    if session_id:
+        extra["sid"] = session_id
+    if enrolment_only:
+        extra["enrol"] = True
+    return _create_token(user_id, role, timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES), "access", token_version, extra)
 
 
-def create_refresh_token(user_id: str, role: str, token_version: int = 0) -> str:
-    return _create_token(user_id, role, timedelta(minutes=settings.REFRESH_TOKEN_EXPIRE_MINUTES), "refresh", token_version)
+def create_refresh_token(user_id: str, role: str, token_version: int = 0, *, session_id: str, jti: str,
+                         expires_at: Optional[datetime] = None) -> str:
+    """Single-use: `jti` names this token's row in refresh_tokens, `sid` its session (app/services/auth_session_service.py)."""
+    lifetime = (expires_at - datetime.now(timezone.utc)) if expires_at else timedelta(minutes=settings.REFRESH_TOKEN_EXPIRE_MINUTES)
+    return _create_token(user_id, role, lifetime, "refresh", token_version, {"sid": session_id, "jti": jti})
+
+
+def create_mfa_challenge_token(user_id: str, role: str, token_version: int = 0) -> str:
+    """Proof that the password step passed; only /auth/login/mfa accepts it (type "mfa_challenge")."""
+    return _create_token(user_id, role, timedelta(minutes=settings.MFA_CHALLENGE_MINUTES), "mfa_challenge", token_version,
+                         {"jti": str(uuid.uuid4())})
 
 
 def token_matches_user(payload: dict[str, Any], user: Any) -> bool:
@@ -561,14 +583,21 @@ class AuthenticatedUser:
     """Lightweight principal attached to each request -- avoids every
     route re-querying the full User row just to check a role."""
 
-    def __init__(self, id: str, role: Role, is_active: bool, organization_id: str):
+    def __init__(self, id: str, role: Role, is_active: bool, organization_id: str, mfa_enrolment_required: bool = False):
         self.id = id
         self.role = role
         self.is_active = is_active
         self.organization_id = organization_id
+        self.mfa_enrolment_required = mfa_enrolment_required
 
 
-def get_current_user(token: str = Depends(_oauth2_scheme), db: Session = Depends(get_db)) -> AuthenticatedUser:
+def _endpoint_name(request: Request) -> str:
+    """Dotted name of the route handler this request resolved to."""
+    endpoint = request.scope.get("endpoint")
+    return f"{getattr(endpoint, '__module__', '')}.{getattr(endpoint, '__qualname__', '')}"
+
+
+def get_current_user(request: Request, token: str = Depends(_oauth2_scheme), db: Session = Depends(get_db)) -> AuthenticatedUser:
     from app.models.user import User  # local import avoids a circular import at module load time
 
     payload = decode_token(token)
@@ -580,7 +609,21 @@ def get_current_user(token: str = Depends(_oauth2_scheme), db: Session = Depends
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive")
     if not token_matches_user(payload, user):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session has been revoked")
-    return AuthenticatedUser(id=user.id, role=Role(user.role), is_active=user.is_active, organization_id=user.organization_id)
+    session_id = payload.get("sid")
+    if session_id is not None:
+        from app.services import auth_session_service  # local import: the service imports models
+
+        if not auth_session_service.is_active(db, str(session_id), user.id):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session has been revoked")
+    enrolment_only = bool(payload.get("enrol"))
+    if enrolment_only:
+        from app.services.security_policy_service import ENROLMENT_ENDPOINTS, ENROLMENT_REQUIRED_DETAIL
+
+        if _endpoint_name(request) not in ENROLMENT_ENDPOINTS:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=ENROLMENT_REQUIRED_DETAIL,
+                                headers={"X-Aegis-Mfa-Enrolment": "required"})
+    return AuthenticatedUser(id=user.id, role=Role(user.role), is_active=user.is_active, organization_id=user.organization_id,
+                             mfa_enrolment_required=enrolment_only)
 
 
 def _audit_denied(db: Session, request: Request, current_user: "AuthenticatedUser", permission: Permission) -> None:

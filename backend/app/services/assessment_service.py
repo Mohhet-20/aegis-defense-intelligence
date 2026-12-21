@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.models.assessment import (
@@ -31,7 +31,7 @@ from app.services import audit_service
 # draft -> in_review -> published -> archived is the only forward path;
 # published -> archived is also allowed directly. Nothing moves
 # backward -- a correction is a new version via update_assessment(),
-# or a whole new Assessment via supersede(), never a reopened draft.
+# or a whole new Assessment via supersede_assessment(), never a reopened draft.
 ALLOWED_STATUS_TRANSITIONS: dict[str, set[str]] = {
     "draft": {"in_review"},
     "in_review": {"draft", "published"},
@@ -44,6 +44,16 @@ _TRACKED_FIELDS = (
     "summary", "assumptions", "information_gaps", "confidence_level",
     "confidence_rationale", "status",
 )
+
+
+class SeparationOfDuties(ValueError):
+    """The organization's review policy forbids this person from making this change."""
+
+
+def two_person_publish_required(db: Session, organization_id: str) -> bool:
+    from app.models.organization import Organization
+    org = db.get(Organization, organization_id)
+    return bool(org and org.assessment_two_person_publish)
 
 
 def _snapshot(assessment: Assessment) -> dict:
@@ -124,6 +134,8 @@ def update_assessment(
     unknown = set(fields) - set(_TRACKED_FIELDS)
     if unknown:
         raise ValueError(f"unknown assessment field(s): {sorted(unknown)}")
+    if assessment.superseded_by_assessment_id and set(fields) - {"status"}:
+        raise ValueError("this assessment has been superseded: edit its replacement instead (only its status can still change)")
 
     new_status = fields.get("status")
     if new_status is not None and new_status != assessment.status:
@@ -132,6 +144,11 @@ def update_assessment(
         allowed = ALLOWED_STATUS_TRANSITIONS.get(assessment.status, set())
         if new_status not in allowed:
             raise ValueError(f"cannot move an assessment from '{assessment.status}' to '{new_status}' (allowed: {sorted(allowed) or 'none -- this is a terminal state'})")
+        if new_status == "published" and actor_user_id and actor_user_id == assessment.author_user_id \
+                and two_person_publish_required(db, assessment.organization_id):
+            raise SeparationOfDuties(
+                "your organization requires a second person to publish an assessment: someone other than its author must publish it"
+            )
 
     if "confidence_level" in fields and fields["confidence_level"] is not None:
         from app.models.assessment import CONFIDENCE_LEVELS
@@ -168,17 +185,97 @@ def update_assessment(
     return assessment
 
 
-def supersede_assessment(db: Session, old_assessment: Assessment, new_assessment: Assessment, *, actor_user_id: Optional[str], request_id: Optional[str] = None) -> Assessment:
-    old_assessment.superseded_by_assessment_id = new_assessment.id
-    db.add(old_assessment)
+class SupersedeConflict(ValueError):
+    """The assessment was already superseded (possibly by a concurrent request)."""
+
+
+SUPERSEDABLE_STATUSES = ("published", "archived")
+_COPIED_FIELDS = (
+    "title", "question", "scope_description", "scope_start", "scope_end", "summary",
+    "assumptions", "information_gaps", "confidence_level", "confidence_rationale",
+)
+
+
+def supersede_assessment(
+    db: Session,
+    old_assessment: Assessment,
+    *,
+    actor_user_id: Optional[str],
+    reason: str,
+    request_id: Optional[str] = None,
+) -> Assessment:
+    """Replaces a published or archived assessment with a new DRAFT that starts as a copy of it
+    (content and evidence links), for the analyst to revise and take through review again. The
+    old one keeps its status and content, records the reason in its version history and points at
+    its replacement; from then on it accepts status changes only (to archive it). A draft or an
+    assessment in review is edited directly instead. Returns the new draft.
+
+    Claimed with an atomic UPDATE ... WHERE superseded_by_assessment_id IS NULL, so two analysts
+    superseding at once get one replacement and one SupersedeConflict, never two drafts."""
+    if old_assessment.status not in SUPERSEDABLE_STATUSES:
+        raise ValueError(
+            f"only a published or archived assessment can be superseded (this one is '{old_assessment.status}'; edit it directly)"
+        )
+    if old_assessment.superseded_by_assessment_id:
+        raise SupersedeConflict("this assessment has already been superseded")
+
+    new_assessment = Assessment(
+        organization_id=old_assessment.organization_id,
+        author_user_id=actor_user_id,
+        status="draft",
+        version=1,
+        **{f: (list(getattr(old_assessment, f) or []) if f in ("assumptions", "information_gaps") else getattr(old_assessment, f))
+           for f in _COPIED_FIELDS},
+    )
+    db.add(new_assessment)
+    db.flush()
+
+    claimed = db.execute(
+        update(Assessment)
+        .where(Assessment.id == old_assessment.id, Assessment.superseded_by_assessment_id.is_(None))
+        .values(superseded_by_assessment_id=new_assessment.id, version=Assessment.version + 1)
+        .execution_options(synchronize_session=False)
+    ).rowcount
+    if claimed != 1:
+        db.rollback()
+        raise SupersedeConflict("this assessment has already been superseded")
+
+    db.add(AssessmentRevision(
+        organization_id=old_assessment.organization_id,
+        assessment_id=old_assessment.id,
+        version=old_assessment.version,
+        snapshot=_snapshot(old_assessment),
+        changed_by_user_id=actor_user_id,
+        change_note=f"Superseded: {reason}"[:500],
+    ))
+    for link in list_evidence_links(db, old_assessment.organization_id, old_assessment.id):
+        db.add(AssessmentEvidenceLink(
+            organization_id=link.organization_id, assessment_id=new_assessment.id, event_id=link.event_id,
+            evidence_id=link.evidence_id, role=link.role, note=link.note,
+        ))
     audit_service.record(
         db, action="assessment.supersede", actor_user_id=actor_user_id, organization_id=old_assessment.organization_id,
         target_type="assessment", target_id=old_assessment.id, request_id=request_id,
-        context_metadata={"superseded_by_assessment_id": new_assessment.id},
+        context_metadata={"superseded_by_assessment_id": new_assessment.id, "reason": reason},
+    )
+    audit_service.record(
+        db, action="assessment.create", actor_user_id=actor_user_id, organization_id=old_assessment.organization_id,
+        target_type="assessment", target_id=new_assessment.id, request_id=request_id,
+        context_metadata={"supersedes_assessment_id": old_assessment.id},
     )
     db.commit()
+    db.refresh(new_assessment)
     db.refresh(old_assessment)
-    return old_assessment
+    return new_assessment
+
+
+def predecessor_id(db: Session, organization_id: str, assessment_id: str) -> Optional[str]:
+    """The assessment this one replaced, if any."""
+    return db.execute(
+        select(Assessment.id).where(
+            Assessment.organization_id == organization_id, Assessment.superseded_by_assessment_id == assessment_id
+        )
+    ).scalars().first()
 
 
 def list_revisions(db: Session, organization_id: str, assessment_id: str) -> list[AssessmentRevision]:
@@ -208,6 +305,8 @@ def link_evidence(
     actually exists in this organization -- an assessment can never
     cite evidence that doesn't exist ("the assessment must
     be traceable to its underlying evidence")."""
+    if assessment.superseded_by_assessment_id:
+        raise ValueError("this assessment has been superseded: link evidence to its replacement instead")
     if role not in ASSESSMENT_EVIDENCE_ROLES:
         raise ValueError(f"'{role}' is not a valid role (must be one of {ASSESSMENT_EVIDENCE_ROLES})")
     if bool(event_id) == bool(evidence_id):

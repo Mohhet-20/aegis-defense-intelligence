@@ -14,6 +14,7 @@ from app.schemas.assessment import (
     AssessmentEvidenceLinkResponse,
     AssessmentResponse,
     AssessmentRevisionResponse,
+    AssessmentSupersedeRequest,
     AssessmentUpdateRequest,
 )
 from app.schemas.common import Page, PageParams
@@ -67,7 +68,34 @@ def get_assessment(
     current_user: AuthenticatedUser = Depends(require_permission(Permission.ASSESSMENT_READ)),
     db: Session = Depends(get_db),
 ) -> AssessmentResponse:
-    return AssessmentResponse.model_validate(_get_or_404(db, current_user.organization_id, assessment_id))
+    out = AssessmentResponse.model_validate(_get_or_404(db, current_user.organization_id, assessment_id))
+    out.supersedes_assessment_id = assessment_service.predecessor_id(db, current_user.organization_id, assessment_id)
+    return out
+
+
+@router.post("/{assessment_id}/supersede", response_model=AssessmentResponse, status_code=status.HTTP_201_CREATED)
+def supersede_assessment(
+    assessment_id: str,
+    payload: AssessmentSupersedeRequest,
+    request: Request,
+    current_user: AuthenticatedUser = Depends(require_permission(Permission.ASSESSMENT_MANAGE)),
+    db: Session = Depends(get_db),
+) -> AssessmentResponse:
+    """Replaces a published or archived assessment with a new draft copied from it (content and
+    evidence links). The old one records the reason and points at the new one."""
+    old = _get_or_404(db, current_user.organization_id, assessment_id)
+    try:
+        new = assessment_service.supersede_assessment(
+            db, old, actor_user_id=current_user.id, reason=payload.reason,
+            request_id=getattr(request.state, "request_id", None),
+        )
+    except assessment_service.SupersedeConflict as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    out = AssessmentResponse.model_validate(new)
+    out.supersedes_assessment_id = old.id
+    return out
 
 
 @router.patch("/{assessment_id}", response_model=AssessmentResponse)
@@ -86,6 +114,8 @@ def update_assessment(
             db, assessment, actor_user_id=current_user.id, change_note=change_note,
             request_id=getattr(request.state, "request_id", None), **fields,
         )
+    except assessment_service.SeparationOfDuties as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     return AssessmentResponse.model_validate(updated)

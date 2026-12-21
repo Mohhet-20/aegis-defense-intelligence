@@ -20,13 +20,17 @@ from app.models.investigation import Investigation
 from app.models.investigation_workspace import InvestigationNote, NOTE_KINDS
 from app.schemas.investigation import InvestigationResponse
 from app.schemas.investigation_workspace import (
-    EvidenceDetailResponse, IntegrityCheckResponse, LinkRequest, LinkResponse, MemberRequest, MemberResponse,
+    EvidenceDetailResponse, FollowState, IntegrityCheckResponse, TaskCreateRequest, TaskResponse, TaskUpdateRequest, LinkRequest, LinkResponse, MemberRequest, MemberResponse, MentionableUser,
     NoteCreateRequest, NoteResponse, NoteRevisionResponse, NoteUpdateRequest, ReasonRequest, RegisterEvidenceRequest,
+    RelationCreateRequest, RelationList, RelationResponse,
     RegisterEvidenceResponse, ReviewStatusRequest, StatusHistoryResponse, SupersedeRequest, TransitionRequest,
 )
 from app.services import (
+    collaboration_notice_service,
+    investigation_tasks_service as tasks_svc,
     evidence_registry_service as registry,
     investigation_export_service, investigation_links_service as links, investigation_notes_service as notes_svc,
+    investigation_relations_service as relations_svc,
     investigation_search_service, investigation_service, investigation_timeline_service,
 )
 from app.services.workspace_errors import forbidden, not_found
@@ -53,7 +57,10 @@ def _inv(db: Session, user: AuthenticatedUser, investigation_id: str) -> Investi
 def transition(investigation_id: str, payload: TransitionRequest, request: Request,
                user: AuthenticatedUser = Depends(require_permission(MANAGE)), db: Session = Depends(get_db)):
     inv = _inv(db, user, investigation_id)
+    before = inv.status
     investigation_service.transition(db, inv, to_status=payload.to_status, actor_user_id=user.id, reason=payload.reason, request_id=_rid(request))
+    collaboration_notice_service.status_changed(db, inv, actor_user_id=user.id, from_status=before, to_status=inv.status,
+                                                reason=inv.closure_reason if inv.status == "closed" else payload.reason)
     db.commit()
     db.refresh(inv)
     return InvestigationResponse.model_validate(inv)
@@ -63,7 +70,10 @@ def transition(investigation_id: str, payload: TransitionRequest, request: Reque
 def close(investigation_id: str, payload: ReasonRequest, request: Request,
           user: AuthenticatedUser = Depends(require_permission(MANAGE)), db: Session = Depends(get_db)):
     inv = _inv(db, user, investigation_id)
+    before = inv.status
     investigation_service.transition(db, inv, to_status="closed", actor_user_id=user.id, reason=payload.reason, request_id=_rid(request))
+    collaboration_notice_service.status_changed(db, inv, actor_user_id=user.id, from_status=before, to_status=inv.status,
+                                                reason=inv.closure_reason if inv.status == "closed" else payload.reason)
     db.commit()
     db.refresh(inv)
     return InvestigationResponse.model_validate(inv)
@@ -73,7 +83,10 @@ def close(investigation_id: str, payload: ReasonRequest, request: Request,
 def archive(investigation_id: str, payload: ReasonRequest, request: Request,
             user: AuthenticatedUser = Depends(require_permission(MANAGE)), db: Session = Depends(get_db)):
     inv = _inv(db, user, investigation_id)
+    before = inv.status
     investigation_service.transition(db, inv, to_status="archived", actor_user_id=user.id, reason=payload.reason, request_id=_rid(request))
+    collaboration_notice_service.status_changed(db, inv, actor_user_id=user.id, from_status=before, to_status=inv.status,
+                                                reason=inv.closure_reason if inv.status == "closed" else payload.reason)
     db.commit()
     db.refresh(inv)
     return InvestigationResponse.model_validate(inv)
@@ -95,7 +108,10 @@ def list_members(investigation_id: str, user: AuthenticatedUser = Depends(requir
 def add_member(investigation_id: str, payload: MemberRequest, request: Request,
                user: AuthenticatedUser = Depends(require_permission(MANAGE)), db: Session = Depends(get_db)):
     inv = _inv(db, user, investigation_id)
+    was_member = any(x.user_id == payload.user_id for x in investigation_service.list_members(db, inv))
     m = investigation_service.add_member(db, inv, user_id=payload.user_id, role=payload.role, actor_user_id=user.id, request_id=_rid(request))
+    if not was_member:
+        collaboration_notice_service.member_added(db, inv, actor_user_id=user.id, user_id=payload.user_id, role=payload.role)
     db.commit()
     db.refresh(m)
     return m
@@ -106,6 +122,47 @@ def remove_member(investigation_id: str, member_user_id: str, request: Request,
                   user: AuthenticatedUser = Depends(require_permission(MANAGE)), db: Session = Depends(get_db)):
     inv = _inv(db, user, investigation_id)
     investigation_service.remove_member(db, inv, user_id=member_user_id, actor_user_id=user.id, request_id=_rid(request))
+    db.commit()
+    return Response(status_code=204)
+
+
+# ---- tasks ----------------------------------------------------------------
+
+@router.get("/{investigation_id}/tasks", response_model=list[TaskResponse])
+def list_tasks(investigation_id: str, user: AuthenticatedUser = Depends(require_permission(READ)), db: Session = Depends(get_db)):
+    return tasks_svc.list_tasks(db, _inv(db, user, investigation_id))
+
+
+@router.post("/{investigation_id}/tasks", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
+def create_task(investigation_id: str, payload: TaskCreateRequest, request: Request,
+                user: AuthenticatedUser = Depends(require_permission(MANAGE)), db: Session = Depends(get_db)):
+    inv = _inv(db, user, investigation_id)
+    task = tasks_svc.create_task(db, inv, title=payload.title, assignee_user_id=payload.assignee_user_id,
+                                 due_date=payload.due_date, actor_user_id=user.id, request_id=_rid(request))
+    db.commit()
+    db.refresh(task)
+    return task
+
+
+@router.patch("/{investigation_id}/tasks/{task_id}", response_model=TaskResponse)
+def update_task(investigation_id: str, task_id: str, payload: TaskUpdateRequest, request: Request,
+                user: AuthenticatedUser = Depends(require_permission(MANAGE)), db: Session = Depends(get_db)):
+    inv = _inv(db, user, investigation_id)
+    task = tasks_svc.get_task(db, inv, task_id)
+    sent = payload.model_fields_set
+    extra = {k: getattr(payload, k) for k in ("assignee_user_id", "due_date") if k in sent}
+    tasks_svc.update_task(db, inv, task, actor_user_id=user.id, title=payload.title, done=payload.done,
+                          request_id=_rid(request), **extra)
+    db.commit()
+    db.refresh(task)
+    return task
+
+
+@router.delete("/{investigation_id}/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_task(investigation_id: str, task_id: str, request: Request,
+                user: AuthenticatedUser = Depends(require_permission(MANAGE)), db: Session = Depends(get_db)):
+    inv = _inv(db, user, investigation_id)
+    tasks_svc.delete_task(db, inv, tasks_svc.get_task(db, inv, task_id), actor_user_id=user.id, request_id=_rid(request))
     db.commit()
     return Response(status_code=204)
 
@@ -221,6 +278,41 @@ def list_notes(investigation_id: str, evidence_id: Optional[str] = Query(default
     return notes_svc.list_notes(db, inv, evidence_id=evidence_id, note_kind=note_kind, unresolved_only=unresolved_only, tag=tag)
 
 
+@router.get("/{investigation_id}/mentionable", response_model=list[MentionableUser])
+def mentionable(investigation_id: str, user: AuthenticatedUser = Depends(require_permission(READ)), db: Session = Depends(get_db)):
+    """People who can open this investigation, and so would be notified if @mentioned in a note."""
+    inv = _inv(db, user, investigation_id)
+    return [MentionableUser(id=u.id, username=u.username, display_name=u.display_name)
+            for u in collaboration_notice_service.mentionable(db, inv)]
+
+
+def _follow_state(db: Session, inv: Investigation, user: AuthenticatedUser) -> FollowState:
+    return FollowState(following=collaboration_notice_service.is_following(db, inv, user.id),
+                       follower_count=collaboration_notice_service.follower_count(db, inv))
+
+
+@router.get("/{investigation_id}/follow", response_model=FollowState)
+def follow_state(investigation_id: str, user: AuthenticatedUser = Depends(require_permission(READ)), db: Session = Depends(get_db)):
+    """Whether you follow this investigation (new notes and status changes reach your notifications)."""
+    return _follow_state(db, _inv(db, user, investigation_id), user)
+
+
+@router.put("/{investigation_id}/follow", response_model=FollowState)
+def follow(investigation_id: str, user: AuthenticatedUser = Depends(require_permission(READ)), db: Session = Depends(get_db)):
+    inv = _inv(db, user, investigation_id)
+    collaboration_notice_service.set_following(db, inv, user.id, True)
+    db.commit()
+    return _follow_state(db, inv, user)
+
+
+@router.delete("/{investigation_id}/follow", response_model=FollowState)
+def unfollow(investigation_id: str, user: AuthenticatedUser = Depends(require_permission(READ)), db: Session = Depends(get_db)):
+    inv = _inv(db, user, investigation_id)
+    collaboration_notice_service.set_following(db, inv, user.id, False)
+    db.commit()
+    return _follow_state(db, inv, user)
+
+
 @router.get("/{investigation_id}/note-kinds")
 def note_kinds(investigation_id: str, user: AuthenticatedUser = Depends(require_permission(READ)), db: Session = Depends(get_db)):
     _inv(db, user, investigation_id)
@@ -252,6 +344,53 @@ def update_note(investigation_id: str, note_id: str, payload: NoteUpdateRequest,
 def note_revisions(investigation_id: str, note_id: str, user: AuthenticatedUser = Depends(require_permission(READ)), db: Session = Depends(get_db)):
     inv = _inv(db, user, investigation_id)
     return notes_svc.list_revisions(db, notes_svc.get_note(db, inv, note_id))
+
+
+@router.put("/{investigation_id}/notes/{note_id}/pin", response_model=NoteResponse)
+def pin_note(investigation_id: str, note_id: str, request: Request,
+             user: AuthenticatedUser = Depends(require_permission(MANAGE)), db: Session = Depends(get_db)):
+    """Pins a note to the top of the case and its Overview (at most 5; 409 beyond). Audited."""
+    inv = _inv(db, user, investigation_id)
+    note = notes_svc.set_pinned(db, inv, notes_svc.get_note(db, inv, note_id), pinned=True, actor_user_id=user.id, request_id=_rid(request))
+    db.commit()
+    db.refresh(note)
+    return note
+
+
+@router.delete("/{investigation_id}/notes/{note_id}/pin", response_model=NoteResponse)
+def unpin_note(investigation_id: str, note_id: str, request: Request,
+               user: AuthenticatedUser = Depends(require_permission(MANAGE)), db: Session = Depends(get_db)):
+    inv = _inv(db, user, investigation_id)
+    note = notes_svc.set_pinned(db, inv, notes_svc.get_note(db, inv, note_id), pinned=False, actor_user_id=user.id, request_id=_rid(request))
+    db.commit()
+    db.refresh(note)
+    return note
+
+
+# ---- related investigations -------------------------------------------------
+
+@router.get("/{investigation_id}/relations", response_model=RelationList)
+def list_relations(investigation_id: str, user: AuthenticatedUser = Depends(require_permission(READ)), db: Session = Depends(get_db)):
+    """Links to other investigations, phrased from this case; links to cases you cannot open are only counted."""
+    return relations_svc.list_for(db, user, _inv(db, user, investigation_id))
+
+
+@router.post("/{investigation_id}/relations", response_model=RelationResponse, status_code=status.HTTP_201_CREATED)
+def add_relation(investigation_id: str, payload: RelationCreateRequest, request: Request,
+                 user: AuthenticatedUser = Depends(require_permission(MANAGE)), db: Session = Depends(get_db)):
+    inv = _inv(db, user, investigation_id)
+    r = relations_svc.add(db, user, inv, to_investigation_id=payload.to_investigation_id, kind=payload.kind,
+                          note=payload.note, request_id=_rid(request))
+    db.commit()
+    return next(i for i in relations_svc.list_for(db, user, inv)["items"] if i["id"] == r.id)
+
+
+@router.delete("/{investigation_id}/relations/{relation_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_relation(investigation_id: str, relation_id: str, request: Request,
+                    user: AuthenticatedUser = Depends(require_permission(MANAGE)), db: Session = Depends(get_db)):
+    relations_svc.remove(db, user, _inv(db, user, investigation_id), relation_id, request_id=_rid(request))
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ---- export ---------------------------------------------------------------

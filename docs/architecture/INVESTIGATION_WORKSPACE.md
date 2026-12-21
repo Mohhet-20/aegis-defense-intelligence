@@ -10,6 +10,29 @@ The platform remains human-reviewed decision support; nothing here triggers an a
 | `investigations` (extended) | + `tags`, `closure_reason`, `closed_at`, `archived_at`, `is_restricted`; new statuses `draft`, `archived` | updated in place; every status change is also in `investigation_status_history` |
 | `investigation_status_history` | one row per lifecycle transition (from, to, reason, actor) | append-only |
 | `investigation_members` | `reviewer` / `member` per investigation (owner is `assigned_user_id`) | add/change/remove are audited |
+| `investigation_tasks` | checklist items: title, optional assignee and due date, done time and who ticked it | every change audited on the investigation |
+| `investigation_templates` | organization-defined starting points: name (unique per organization), description, priority, tags, purpose, task titles | administrators only; every change audited; cases copy the values, so edits never reach existing cases |
+| `investigation_decisions` | the decision log: title, decision, rationale, alternatives; `active`, `superseded` (linked both ways) or `reversed` with a reason | append-only: never edited in place |
+| `investigation_handovers` | briefs passing a case to someone: summary, next steps, open questions, risks, a JSON snapshot of the case, whether ownership moved; `pending`, `acknowledged` or `cancelled` | one pending per case; recipient must be able to open the case |
+| `warning_problems`, `warning_indicators`, `warning_indicator_events` | indicators & warnings: a problem, its weighted indicators (1–3, status, optional case), and every status change with a note | level and trend computed on read, never stored |
+| `intelligence_requirements`, `requirement_links` | PIRs: code (unique per organization), question, priority, status, LTIOV date, owner, answer; links to cases | a case is linked once per requirement |
+| `key_judgments` | probability (1–99), confidence, resolve-by date, status, outcome and note, author, `revisions` (JSON history) | scored for calibration once resolved |
+| `chronology_entries` | time or window, certainty, actors (JSON), location, optional evidence | conflicts and gaps computed on read |
+| `collection_tasks` | requirement, source type, status, assignee, due date, result, optional case | `reported` needs a result |
+| `intel_sources`, `source_attributions` | code name (unique per organization), kind, status, credited reliability, handler; one source per evidence item | track record computed from the evidence's grades |
+| `tradecraft_reviews` | ratings of the nine ICD 203 standards (JSON), summary, score, self-review flag | kept as written |
+| `deception_checks` | twelve MOM / POP / MOSES / EVE answers with notes (JSON), summary, risk score | kept as written; group scores computed on read |
+| `intel_products`, `product_coordinations` | a finished product from a case: title, bottom line, body, marking, status (`draft`, `coordination`, `published`, `withdrawn`), version, key judgment ids, coordinators; one position per coordinator per version | editing in coordination starts a new version; non-concurrences become alternative views |
+| `premortem_causes` | why the assessment might fail: text, category, likelihood and impact (1–3), mitigation, signpost, status, optional warning indicator | `mitigated` needs a mitigation |
+| `scenario_matrices` | focal question, two axes (name, low, high), four futures (JSON), trajectory of positions with notes (JSON) | positions are appended, never edited |
+| `bayes_entries` | evidence weighed against a key judgment: label, optional evidence, P(evidence if true), P(evidence if false), note | the implied probability is computed on read |
+| `reporting_links` | a report repeats, cites or shares an origin with another (both evidence items) | once per pair; origins, loops and false confirmation computed on read |
+| `argument_nodes` | the argument map: claims, reasons, objections, rebuttals and evidence in trees (`parent_id`), strength 1–3 | standing and verdicts computed on read; deleting a node deletes its subtree |
+| `ach_hypotheses`, `ach_items`, `ach_ratings` | the ACH matrix of a case: hypotheses (open / favoured / rejected), rows of evidence or argument (optionally an evidence item linked to the case, weighted), one rating per cell | scores are computed on read, never stored; deleting a hypothesis or row deletes its ratings |
+| `key_assumptions` | what the analysis takes for granted: statement, status, basis, what would prove it wrong, optional hypothesis | a status change records the reviewer and time |
+| `analytic_challenges` | devil's-advocate objections to the case, a hypothesis or an assumption, with the owner's answer and outcome | open challenges can block closing (case policy) |
+| `investigation_relations` | links between two cases of one organization: `related`, `duplicate` (from duplicates to), `follow_up` (from follows up to), optional note; one per pair either way round | audited on the case it was made from; listed on both, but only to people who can open the other case |
+| `investigation_followers` | people who follow an investigation (unique per pair) | personal; not audited; access re-checked whenever a notice is sent |
 | `investigation_links` | reference from an investigation to an existing record (event, observation, assessment, data_source, sensor, media_asset, evidence, detection_result, track); unique per pair | removal audited |
 | `evidence_items` (extended) | + `access_classification`, `review_status`, `captured_at`, `processing_version`, `media_asset_id`, `source_id`, hash algorithm/time, `supersedes_evidence_id`, `superseded_by_evidence_id`; new types `media_asset`, `detection`, `track`, `data_source`, `assessment_version` | superseding adds a row; the old row is kept |
 | `evidence_integrity_checks` | result of each integrity verification | append-only |

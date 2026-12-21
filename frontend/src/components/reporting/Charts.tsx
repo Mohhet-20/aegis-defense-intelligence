@@ -36,7 +36,7 @@ export function HBars({ title, unit, windowText, rows, onPick }: { title: string
         {rows.map(([label, v]) => (
           <li key={label} className="flex items-center gap-2 text-xs">
             {onPick && label !== 'other' && label !== '(none)'
-              ? <button type="button" onClick={() => onPick(label)} className="w-40 shrink-0 truncate text-left text-accent-400 hover:underline" title={`Filter to ${label}`}>{label}</button>
+              ? <button type="button" onClick={() => onPick(label)} className="min-h-6 w-40 shrink-0 truncate text-left text-accent-400 hover:underline" title={`Filter to ${label}`}>{label}</button>
               : <span className="w-40 shrink-0 truncate text-slate-300" title={label}>{label}</span>}
             <span className="relative h-3 flex-1 rounded-sm bg-charcoal-800" aria-hidden="true"><span className="absolute inset-y-0 left-0 rounded-sm bg-accent-500/80" style={{ width: `${(v / max) * 100}%` }} /></span>
             <span className="w-14 text-right tabular-nums text-slate-200">{v}</span>

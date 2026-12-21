@@ -5,16 +5,16 @@ import type { GraphResponse } from '../types/api'
 import { Button, Card, ErrorState, Field, PageHeader, StatusPill, inputClass } from '../components/ui/Primitives'
 
 const NODE_COLOR: Record<string, string> = {
-  event: '#38bdf8', // accent blue
-  evidence: '#a78bfa', // violet
-  assessment: '#34d399', // green
+  event: 'var(--mark-sky)', // accent blue
+  evidence: 'var(--mark-violet)', // violet
+  assessment: 'var(--mark-emerald)', // green
 }
 
 const EDGE_COLOR: Record<string, string> = {
-  correlation: '#64748b',
-  relationship: '#38bdf8',
-  conflict: '#f87171',
-  assessment_link: '#34d399',
+  correlation: 'var(--mark-slate)',
+  relationship: 'var(--mark-sky)',
+  conflict: 'var(--mark-red)',
+  assessment_link: 'var(--mark-emerald)',
 }
 
 function layoutNodes(graph: GraphResponse, width: number, height: number) {
@@ -119,7 +119,8 @@ export function EvidenceGraphPage() {
             </div>
           )}
 
-          <Card className="mb-5 overflow-x-auto">
+          <Card className="mb-5">
+            <div className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-accent-400" tabIndex={0} role="region" aria-label="Evidence graph (scrollable)">
             <svg width={width} height={height} role="img" aria-label="Evidence graph visualization (see the accessible table below for the same data)">
               <rect x={0} y={0} width={width} height={height} fill="transparent" />
               {positions &&
@@ -134,7 +135,7 @@ export function EvidenceGraphPage() {
                       y1={a.y}
                       x2={b.x}
                       y2={b.y}
-                      stroke={EDGE_COLOR[edge.type] ?? '#64748b'}
+                      style={{ stroke: EDGE_COLOR[edge.type] ?? 'var(--mark-slate)' }}
                       strokeWidth={2}
                       strokeDasharray={edge.type === 'relationship' && edge.review_status === 'candidate' ? '4 3' : undefined}
                       opacity={0.75}
@@ -148,14 +149,15 @@ export function EvidenceGraphPage() {
                   const isSeed = node.type === graph.seed.type && node.id === graph.seed.id
                   return (
                     <g key={`${node.type}:${node.id}`} transform={`translate(${pos.x}, ${pos.y})`} className="cursor-pointer" onClick={() => node.type === 'event' && navigate(`/events/${node.id}`)}>
-                      <circle r={isSeed ? 14 : 9} fill={NODE_COLOR[node.type] ?? '#94a3b8'} stroke={isSeed ? '#fff' : 'none'} strokeWidth={2} />
-                      <text y={isSeed ? 28 : 22} textAnchor="middle" fontSize={11} fill="#cbd5e1">
+                      <circle r={isSeed ? 14 : 9} style={{ fill: NODE_COLOR[node.type] ?? 'var(--mark-slate)', stroke: isSeed ? 'var(--mark-ring)' : 'none' }} strokeWidth={2} />
+                      <text y={isSeed ? 28 : 22} textAnchor="middle" fontSize={11} className="fill-slate-300">
                         {node.label.length > 18 ? `${node.label.slice(0, 18)}…` : node.label}
                       </text>
                     </g>
                   )
                 })}
             </svg>
+            </div>
             <div className="mt-3 flex gap-4 text-xs text-slate-500">
               {Object.entries(NODE_COLOR).map(([type, color]) => (
                 <span key={type} className="flex items-center gap-1.5">

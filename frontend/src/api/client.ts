@@ -5,9 +5,55 @@ import type {
   EvidenceDetail,
   IntegrityCheck,
   InvestigationAuditEntry,
+  InvestigationBulkResult,
+  InvestigationBulkUpdate,
   InvestigationLink,
   InvestigationMember,
   InvestigationNote,
+  FollowState,
+  InvestigationTask,
+  InvestigationTemplate,
+  InvestigationTemplateInput,
+  SavedView,
+  InvestigationRelation,
+  RelationList,
+  TaskProgress,
+  CalendarItem,
+  CasePolicy,
+  WarningProblemSummary,
+  WarningProblemDetail,
+  IntelRequirement,
+  AwaitingJudgment,
+  CalibrationReport,
+  Chronology,
+  CollectionMatrix,
+  CollectionTask,
+  KeyJudgment,
+  ActorIndex,
+  ActorTimeline,
+  IntelSource,
+  IntelSourceDetail,
+  SourceRef,
+  TradecraftOverview,
+  CaseRequirement,
+  CaseBriefing,
+  RedactResult,
+  CaseComparison,
+  CaseDecision,
+  CaseHandover,
+  PendingHandover,
+  CaseHealth,
+  StaleReport,
+  WorkloadReport,
+  AchMatrix,
+  AchRating,
+  AchWeight,
+  KeyAssumption,
+  AnalyticChallenge,
+  EvidenceGrade,
+  WordingResult,
+  MentionableUser,
+  MyWork,
   NoteKindInfo,
   NoteRevision,
   Provenance,
@@ -21,6 +67,17 @@ import type {
   TimelineQuery,
   WorkspaceDashboardSummary,
   WorkspaceInvestigation,
+  DeceptionOverview,
+  IntelProduct,
+  Premortem,
+  ScenarioMatrix,
+  ScenarioAxis,
+  ScenarioFuture,
+  BayesLedger,
+  EvidenceReportingLinks,
+  ReportingChains,
+  ArgumentMapData,
+  PatternOfLife,
 } from '../types/workspace'
 import type {
   AegisEvent,
@@ -46,10 +103,17 @@ import type {
   ConnectivityCheckResult,
   Conflict,
   CrossSourceComparison,
+  AuthSession,
   CurrentUser,
   CVModel,
   EvaluationDataset,
   DashboardSummary,
+  QuickFindHit,
+  AppNotification,
+  NotificationPreferences,
+  Watchlist,
+  WatchlistInput,
+  WatchlistPreview,
   DataQualitySummary,
   DataSource,
   DescriptiveStatistics,
@@ -118,10 +182,18 @@ import type {
   TrackMotion,
   TrackObservation,
   User,
+  MfaChallenge,
+  MfaStatus,
+  Passkey,
+  PasskeyOptions,
+  TokenPair,
 } from '../types/api'
 
 const API_BASE = '/api/v1'
 export const SESSION_EXPIRED_EVENT = 'aegis:session-expired'
+/** Fired when the server says this session may only set up two-factor sign-in (organization
+ *  policy changed while signed in): the auth context reloads the user and shows the setup gate. */
+export const MFA_ENROLMENT_EVENT = 'aegis:mfa-enrolment-required'
 
 // Browser session model ("cookie mode"): the short-lived access token is kept in
 // memory only, and the refresh token lives in an HttpOnly, SameSite=Strict cookie the
@@ -184,6 +256,9 @@ export async function request<T>(
   }
 
   if (!response.ok) {
+    if (response.status === 403 && response.headers.get('X-Aegis-Mfa-Enrolment') === 'required') {
+      window.dispatchEvent(new Event(MFA_ENROLMENT_EVENT))
+    }
     let detail = `Request failed with status ${response.status}`
     let requestId: string | null = null
     try {
@@ -223,6 +298,26 @@ export async function requestText(path: string, retry = true): Promise<{ text: s
   }
   const m = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')
   return { text: await response.text(), filename: m ? m[1] : 'scenario-export.txt' }
+}
+
+/** Like requestText, for CSV exports: also reports the server's X-Truncated header. */
+async function requestCsv(path: string, retry = true): Promise<{ text: string; filename: string; truncated: boolean }> {
+  const headers = new Headers()
+  if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
+  const response = await fetch(`${API_BASE}${path}`, { headers })
+  if (response.status === 401 && retry && (await tryRefresh())) return requestCsv(path, false)
+  if (!response.ok) {
+    let detail = `Export failed with status ${response.status}`
+    try {
+      const body = await response.json()
+      if (typeof body.detail === 'string') detail = body.detail
+    } catch {
+      // keep generic message
+    }
+    throw new ApiError(response.status, detail, null)
+  }
+  const m = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')
+  return { text: await response.text(), filename: m ? m[1] : 'export.csv', truncated: response.headers.get('x-truncated') === 'true' }
 }
 
 let refreshInFlight: Promise<boolean> | null = null
@@ -268,14 +363,66 @@ export interface DemoInfo {
 export const api = {
   auth: {
     login: (username_or_email: string, password: string) =>
-      request<{ access_token: string; refresh_token: string | null; token_type: string }>('/auth/login', {
+      request<TokenPair | MfaChallenge>('/auth/login', {
         method: 'POST',
         headers: SESSION_MODE_HEADERS,
         body: JSON.stringify({ username_or_email, password }),
       }),
-    /** Clears the refresh cookie on the server. */
-    logout: () => fetch(`${API_BASE}/auth/logout`, { method: 'POST', credentials: 'same-origin' }).then(() => undefined),
+    /** Second sign-in step: an authenticator code or a recovery code. */
+    loginMfa: (mfa_token: string, code: string) =>
+      request<TokenPair>('/auth/login/mfa', {
+        method: 'POST',
+        headers: SESSION_MODE_HEADERS,
+        body: JSON.stringify({ mfa_token, code }),
+      }),
+    /** Second sign-in step with a passkey: a challenge, then the browser's signed answer. */
+    loginPasskeyOptions: (mfa_token: string) =>
+      request<PasskeyOptions>('/auth/login/passkey/options', { method: 'POST', body: JSON.stringify({ mfa_token }) }),
+    loginPasskey: (mfa_token: string, challenge_id: string, credential: Record<string, unknown>) =>
+      request<TokenPair>('/auth/login/passkey', {
+        method: 'POST',
+        headers: SESSION_MODE_HEADERS,
+        body: JSON.stringify({ mfa_token, challenge_id, credential }),
+      }),
+    passkeys: {
+      list: () => request<Passkey[]>('/auth/passkeys'),
+      options: (current_password: string) =>
+        request<PasskeyOptions>('/auth/passkeys/options', { method: 'POST', body: JSON.stringify({ current_password }) }),
+      add: (challenge_id: string, credential: Record<string, unknown>, name: string) =>
+        request<Passkey>('/auth/passkeys', { method: 'POST', body: JSON.stringify({ challenge_id, credential, name }) }),
+      rename: (id: string, name: string) =>
+        request<Passkey>(`/auth/passkeys/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
+      remove: (id: string, current_password: string) =>
+        request<void>(`/auth/passkeys/${id}/remove`, { method: 'POST', body: JSON.stringify({ current_password }) }),
+    },
+    mfaStatus: () => request<MfaStatus>('/auth/mfa'),
+    mfaSetup: (current_password: string) =>
+      request<{ secret: string; otpauth_uri: string }>('/auth/mfa/setup', { method: 'POST', body: JSON.stringify({ current_password }) }),
+    mfaEnable: (code: string) =>
+      request<{ recovery_codes: string[] }>('/auth/mfa/enable', { method: 'POST', body: JSON.stringify({ code }) }),
+    mfaDisable: (current_password: string, code: string) =>
+      request<void>('/auth/mfa/disable', { method: 'POST', body: JSON.stringify({ current_password, code }) }),
+    mfaRecoveryCodes: (current_password: string, code: string) =>
+      request<{ recovery_codes: string[] }>('/auth/mfa/recovery-codes', { method: 'POST', body: JSON.stringify({ current_password, code }) }),
+    /** Ends this session on the server (its refresh and access tokens stop working) and clears the cookie.
+     *  The session-mode header tells the server to read the HttpOnly cookie. */
+    logout: () =>
+      fetch(`${API_BASE}/auth/logout`, { method: 'POST', headers: SESSION_MODE_HEADERS, credentials: 'same-origin' }).then(
+        (r) => void r.body?.cancel().catch(() => undefined),
+      ),
     me: () => request<CurrentUser>('/auth/me'),
+    /** The caller's own active sign-in sessions (one per browser or device). */
+    sessions: () => request<AuthSession[]>('/auth/sessions'),
+    revokeSession: (id: string) => request<void>(`/auth/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    /** Signs out every session, this one included. */
+    revokeAllSessions: () => request<void>('/auth/revoke-sessions', { method: 'POST' }),
+    /** Ends every other session and returns a fresh token pair for this browser. */
+    changePassword: (current_password: string, new_password: string) =>
+      request<{ access_token: string; refresh_token: string | null; token_type: string }>('/auth/change-password', {
+        method: 'POST',
+        headers: SESSION_MODE_HEADERS,
+        body: JSON.stringify({ current_password, new_password }),
+      }),
     /** Public: whether this deployment is a public demo. It never returns an account or a password. */
     demo: () => request<DemoInfo>('/demo'),
     /** Public demo only: starts a guest session (the analyst account) with no password. */
@@ -291,6 +438,27 @@ export const api = {
   },
   dashboard: {
     summary: () => request<DashboardSummary>('/dashboard/summary'),
+  },
+  watchlists: {
+    list: () => request<Watchlist[]>('/watchlists'),
+    get: (id: string) => request<Watchlist>(`/watchlists/${id}`),
+    create: (body: WatchlistInput) => request<Watchlist>('/watchlists', { method: 'POST', body: JSON.stringify(body) }),
+    update: (id: string, body: WatchlistInput) => request<Watchlist>(`/watchlists/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+    remove: (id: string) => request<void>(`/watchlists/${id}`, { method: 'DELETE' }),
+    preview: (id: string) => request<WatchlistPreview>(`/watchlists/${id}/preview`),
+  },
+  notifications: {
+    list: (unread = false, limit = 30, category?: 'watchlist' | 'investigation' | 'security') =>
+      request<AppNotification[]>(`/notifications?unread=${unread}&limit=${limit}${category ? `&category=${category}` : ''}`),
+    unreadCount: () => request<{ unread: number }>('/notifications/unread-count'),
+    markRead: (id: string) => request<void>(`/notifications/${id}/read`, { method: 'POST' }),
+    markAllRead: () => request<{ unread: number }>('/notifications/read-all', { method: 'POST' }),
+    preferences: () => request<NotificationPreferences>('/notifications/preferences'),
+    updatePreferences: (muted: string[]) =>
+      request<NotificationPreferences>('/notifications/preferences', { method: 'PUT', body: JSON.stringify({ muted }) }),
+  },
+  search: {
+    quick: (q: string) => request<QuickFindHit[]>(`/search/quick?q=${encodeURIComponent(q)}`),
   },
   sources: {
     list: (page = 1, pageSize = 50) => request<Page<DataSource>>(`/sources?page=${page}&page_size=${pageSize}`),
@@ -342,7 +510,7 @@ export const api = {
     retire: (id: string) => request<Sensor>(`/sensors/${id}/retire`, { method: 'POST' }),
   },
   events: {
-    list: (params: { page?: number; page_size?: number; event_type?: string; priority?: string; source_id?: string; data_origin?: string } = {}) => {
+    list: (params: { page?: number; page_size?: number; event_type?: string; priority?: string; source_id?: string; data_origin?: string; q?: string } = {}) => {
       const search = new URLSearchParams()
       search.set('page', String(params.page ?? 1))
       search.set('page_size', String(params.page_size ?? 20))
@@ -350,6 +518,7 @@ export const api = {
       if (params.priority) search.set('priority', params.priority)
       if (params.source_id) search.set('source_id', params.source_id)
       if (params.data_origin) search.set('data_origin', params.data_origin)
+      if (params.q?.trim()) search.set('q', params.q.trim())
       return request<Page<AegisEvent>>(`/events?${search.toString()}`)
     },
     get: (id: string) => request<AegisEvent>(`/events/${id}`),
@@ -358,13 +527,14 @@ export const api = {
     // A bearer-token-protected download -- a plain <a href> can't carry
     // the Authorization header, so this fetches the bytes itself and
     // hands the browser a local blob URL to save.
-    exportDownload: async (params: { event_type?: string; source_id?: string; priority?: string; data_origin?: string; format?: 'csv' | 'json' } = {}) => {
+    exportDownload: async (params: { event_type?: string; source_id?: string; priority?: string; data_origin?: string; q?: string; format?: 'csv' | 'json' } = {}) => {
       const search = new URLSearchParams()
       search.set('format', params.format ?? 'csv')
       if (params.event_type) search.set('event_type', params.event_type)
       if (params.source_id) search.set('source_id', params.source_id)
       if (params.priority) search.set('priority', params.priority)
       if (params.data_origin) search.set('data_origin', params.data_origin)
+      if (params.q?.trim()) search.set('q', params.q.trim())
 
       const headers = new Headers()
       if (accessToken) headers.set('Authorization', `Bearer ${accessToken}`)
@@ -500,8 +670,206 @@ export const api = {
     update: (id: string, payload: Record<string, unknown>) =>
       request<Investigation>(`/investigations/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   },
+  /** Source registry and attribution, ICD 203 tradecraft reviews, and the cross-case actor index. */
+  intelSources: {
+    list: () => request<IntelSource[]>('/intel-sources'),
+    get: (id: string) => request<IntelSourceDetail>(`/intel-sources/${id}`),
+    create: (body: { codename: string; kind: string; description?: string; stated_reliability?: string | null; handler_user_id?: string | null }) =>
+      request<IntelSourceDetail>('/intel-sources', { method: 'POST', body: JSON.stringify(body) }),
+    update: (id: string, body: Partial<{ codename: string; kind: string; status: string; description: string; stated_reliability: string | null; handler_user_id: string | null }>) =>
+      request<IntelSourceDetail>(`/intel-sources/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    remove: (id: string) => request<void>(`/intel-sources/${id}`, { method: 'DELETE' }),
+    ofEvidence: (evidenceId: string) => request<{ source: SourceRef | null }>(`/evidence/${evidenceId}/intel-source`),
+    attribute: (evidenceId: string, sourceId: string | null) =>
+      request<{ source: SourceRef | null }>(`/evidence/${evidenceId}/intel-source`, { method: 'PUT', body: JSON.stringify({ source_id: sourceId }) }),
+    review: (investigationId: string) => request<TradecraftOverview>(`/investigations/${investigationId}/tradecraft-review`),
+    addReview: (investigationId: string, body: { ratings: Record<string, { rating: string; comment: string }>; summary: string }) =>
+      request<TradecraftOverview>(`/investigations/${investigationId}/tradecraft-review`, { method: 'POST', body: JSON.stringify(body) }),
+    actors: (q = '') => request<ActorIndex>(`/actors${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+    actorTimeline: (name: string) => request<ActorTimeline>(`/actors/timeline?name=${encodeURIComponent(name)}`),
+  },
+  /** Key judgments and calibration, the case chronology, and collection plans. */
+  tradecraft: {
+    judgments: (investigationId: string) => request<KeyJudgment[]>(`/investigations/${investigationId}/judgments`),
+    createJudgment: (investigationId: string, body: { statement: string; probability: number; confidence: string; resolve_by?: string | null }) =>
+      request<KeyJudgment>(`/investigations/${investigationId}/judgments`, { method: 'POST', body: JSON.stringify(body) }),
+    reviseJudgment: (investigationId: string, id: string, body: Partial<{ statement: string; probability: number; confidence: string; resolve_by: string; clear_resolve_by: boolean; reason: string }>) =>
+      request<KeyJudgment>(`/investigations/${investigationId}/judgments/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    resolveJudgment: (investigationId: string, id: string, body: { outcome: boolean; note: string }) =>
+      request<KeyJudgment>(`/investigations/${investigationId}/judgments/${id}/resolve`, { method: 'POST', body: JSON.stringify(body) }),
+    withdrawJudgment: (investigationId: string, id: string, reason: string) =>
+      request<KeyJudgment>(`/investigations/${investigationId}/judgments/${id}/withdraw`, { method: 'POST', body: JSON.stringify({ reason }) }),
+    calibration: () => request<CalibrationReport>('/judgments/calibration'),
+    awaiting: () => request<AwaitingJudgment[]>('/judgments/awaiting'),
+    chronology: (investigationId: string) => request<Chronology>(`/investigations/${investigationId}/chronology`),
+    addEntry: (investigationId: string, body: { title: string; detail?: string; starts_at: string; ends_at?: string | null; certainty: string; actors: string[]; location: string; evidence_id?: string | null }) =>
+      request<Chronology>(`/investigations/${investigationId}/chronology`, { method: 'POST', body: JSON.stringify(body) }),
+    updateEntry: (investigationId: string, id: string, body: Record<string, unknown>) =>
+      request<Chronology>(`/investigations/${investigationId}/chronology/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    deleteEntry: (investigationId: string, id: string) =>
+      request<Chronology>(`/investigations/${investigationId}/chronology/${id}`, { method: 'DELETE' }),
+    collection: () => request<CollectionMatrix>('/collection'),
+    requirementCollection: (requirementId: string) => request<CollectionTask[]>(`/collection/requirements/${requirementId}`),
+    addCollection: (body: { requirement_id: string; title: string; source_type: string; assigned_user_id?: string | null; due_date?: string | null; investigation_id?: string | null }) =>
+      request<CollectionTask>('/collection', { method: 'POST', body: JSON.stringify(body) }),
+    updateCollection: (id: string, body: Partial<{ title: string; source_type: string; status: string; assigned_user_id: string | null; due_date: string | null; result: string }>) =>
+      request<CollectionTask>(`/collection/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    deleteCollection: (id: string) => request<void>(`/collection/${id}`, { method: 'DELETE' }),
+  },
+  /** Argument maps on a case, and pattern-of-life grids for a case or an actor. */
+  arguments: {
+    map: (investigationId: string) => request<ArgumentMapData>(`/investigations/${investigationId}/argument-map`),
+    add: (investigationId: string, body: { kind: string; parent_id?: string | null; text?: string; evidence_id?: string | null; strength?: number }) =>
+      request<ArgumentMapData>(`/investigations/${investigationId}/argument-map`, { method: 'POST', body: JSON.stringify(body) }),
+    update: (investigationId: string, nodeId: string, body: { text?: string; strength?: number }) =>
+      request<ArgumentMapData>(`/investigations/${investigationId}/argument-map/${nodeId}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    remove: (investigationId: string, nodeId: string) => request<ArgumentMapData>(`/investigations/${investigationId}/argument-map/${nodeId}`, { method: 'DELETE' }),
+    casePattern: (investigationId: string, tzOffset: number, actor?: string) =>
+      request<PatternOfLife>(`/investigations/${investigationId}/pattern-of-life?tz_offset=${tzOffset}${actor ? `&actor=${encodeURIComponent(actor)}` : ''}`),
+    actorPattern: (name: string, tzOffset: number) => request<PatternOfLife>(`/actors/pattern-of-life?name=${encodeURIComponent(name)}&tz_offset=${tzOffset}`),
+  },
+  /** Bayesian evidence ledgers on key judgments, and reporting chains between evidence items. */
+  chains: {
+    ledger: (investigationId: string, judgmentId: string) => request<BayesLedger>(`/investigations/${investigationId}/judgments/${judgmentId}/bayes`),
+    addEntry: (investigationId: string, judgmentId: string, body: { label?: string; evidence_id?: string | null; p_if_true: number; p_if_false: number; note?: string }) =>
+      request<BayesLedger>(`/investigations/${investigationId}/judgments/${judgmentId}/bayes`, { method: 'POST', body: JSON.stringify(body) }),
+    deleteEntry: (investigationId: string, judgmentId: string, entryId: string) =>
+      request<BayesLedger>(`/investigations/${investigationId}/judgments/${judgmentId}/bayes/${entryId}`, { method: 'DELETE' }),
+    reporting: (investigationId: string) => request<ReportingChains>(`/investigations/${investigationId}/reporting-chains`),
+    linksOf: (evidenceId: string) => request<EvidenceReportingLinks>(`/evidence/${evidenceId}/reporting-links`),
+    link: (evidenceId: string, body: { source_evidence_id: string; relation: string; note?: string }) =>
+      request<EvidenceReportingLinks>(`/evidence/${evidenceId}/reporting-links`, { method: 'POST', body: JSON.stringify(body) }),
+    unlink: (evidenceId: string, linkId: string) => request<EvidenceReportingLinks>(`/evidence/${evidenceId}/reporting-links/${linkId}`, { method: 'DELETE' }),
+  },
+  /** Foresight on a case: the pre-mortem and alternative futures matrices. */
+  foresight: {
+    premortem: (investigationId: string) => request<Premortem>(`/investigations/${investigationId}/premortem`),
+    addCause: (investigationId: string, body: { text: string; category: string; likelihood: number; impact: number; mitigation?: string; signpost?: string }) =>
+      request<Premortem>(`/investigations/${investigationId}/premortem`, { method: 'POST', body: JSON.stringify(body) }),
+    updateCause: (investigationId: string, id: string, body: Partial<{ text: string; category: string; likelihood: number; impact: number; mitigation: string; signpost: string; status: string }>) =>
+      request<Premortem>(`/investigations/${investigationId}/premortem/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    deleteCause: (investigationId: string, id: string) => request<Premortem>(`/investigations/${investigationId}/premortem/${id}`, { method: 'DELETE' }),
+    watchCause: (investigationId: string, id: string, body: { problem_id: string; weight: number }) =>
+      request<Premortem>(`/investigations/${investigationId}/premortem/${id}/watch`, { method: 'POST', body: JSON.stringify(body) }),
+    matrices: (investigationId: string) => request<ScenarioMatrix[]>(`/investigations/${investigationId}/scenarios`),
+    createMatrix: (investigationId: string, body: { focal_question: string; x: ScenarioAxis; y: ScenarioAxis; quadrants?: Partial<Record<string, ScenarioFuture>> }) =>
+      request<ScenarioMatrix>(`/investigations/${investigationId}/scenarios`, { method: 'POST', body: JSON.stringify(body) }),
+    updateMatrix: (investigationId: string, id: string, body: Partial<{ focal_question: string; x: ScenarioAxis; y: ScenarioAxis; quadrants: Partial<Record<string, ScenarioFuture>> }>) =>
+      request<ScenarioMatrix>(`/investigations/${investigationId}/scenarios/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    addPosition: (investigationId: string, id: string, body: { x: number; y: number; note: string }) =>
+      request<ScenarioMatrix>(`/investigations/${investigationId}/scenarios/${id}/position`, { method: 'POST', body: JSON.stringify(body) }),
+    deleteMatrix: (investigationId: string, id: string) => request<void>(`/investigations/${investigationId}/scenarios/${id}`, { method: 'DELETE' }),
+  },
+  /** Deception checks on a case, and finished intelligence products with coordination and dissent. */
+  products: {
+    deception: (investigationId: string) => request<DeceptionOverview>(`/investigations/${investigationId}/deception-check`),
+    addDeception: (investigationId: string, body: { answers: Record<string, { answer: string; note: string }>; summary: string }) =>
+      request<DeceptionOverview>(`/investigations/${investigationId}/deception-check`, { method: 'POST', body: JSON.stringify(body) }),
+    list: (params: { status?: string; investigation_id?: string } = {}) => {
+      const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]).toString()
+      return request<IntelProduct[]>(`/products${q ? `?${q}` : ''}`)
+    },
+    get: (id: string) => request<IntelProduct>(`/products/${id}`),
+    create: (body: { investigation_id: string; title: string; bluf?: string; body?: string; marking?: string; judgment_ids?: string[] }) =>
+      request<IntelProduct>('/products', { method: 'POST', body: JSON.stringify(body) }),
+    update: (id: string, body: Partial<{ title: string; bluf: string; body: string; marking: string; judgment_ids: string[] }>) =>
+      request<IntelProduct>(`/products/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    remove: (id: string) => request<void>(`/products/${id}`, { method: 'DELETE' }),
+    coordinate: (id: string, userIds: string[]) =>
+      request<IntelProduct>(`/products/${id}/coordination`, { method: 'POST', body: JSON.stringify({ user_ids: userIds }) }),
+    respond: (id: string, body: { position: string; comment: string }) =>
+      request<IntelProduct>(`/products/${id}/respond`, { method: 'POST', body: JSON.stringify(body) }),
+    publish: (id: string) => request<IntelProduct>(`/products/${id}/publish`, { method: 'POST' }),
+    withdraw: (id: string, reason: string) => request<IntelProduct>(`/products/${id}/withdraw`, { method: 'POST', body: JSON.stringify({ reason }) }),
+    exportMarkdown: (id: string) => requestText(`/products/${id}/export`),
+  },
+  /** Indicators & warnings, intelligence requirements, case briefing with redaction, and case comparison. */
+  intel: {
+    problems: () => request<WarningProblemSummary[]>('/warnings'),
+    problem: (id: string) => request<WarningProblemDetail>(`/warnings/${id}`),
+    createProblem: (body: { title: string; description?: string }) =>
+      request<WarningProblemDetail>('/warnings', { method: 'POST', body: JSON.stringify(body) }),
+    updateProblem: (id: string, body: { title?: string; description?: string }) =>
+      request<WarningProblemDetail>(`/warnings/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    deleteProblem: (id: string) => request<void>(`/warnings/${id}`, { method: 'DELETE' }),
+    addIndicator: (id: string, body: { title: string; description?: string; weight: number; status?: string; investigation_id?: string | null }) =>
+      request<WarningProblemDetail>(`/warnings/${id}/indicators`, { method: 'POST', body: JSON.stringify(body) }),
+    updateIndicator: (id: string, indicatorId: string, body: { title?: string; description?: string; weight?: number; investigation_id?: string | null }) =>
+      request<WarningProblemDetail>(`/warnings/${id}/indicators/${indicatorId}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    setIndicatorStatus: (id: string, indicatorId: string, body: { status: string; note?: string }) =>
+      request<WarningProblemDetail>(`/warnings/${id}/indicators/${indicatorId}/status`, { method: 'PUT', body: JSON.stringify(body) }),
+    deleteIndicator: (id: string, indicatorId: string) =>
+      request<WarningProblemDetail>(`/warnings/${id}/indicators/${indicatorId}`, { method: 'DELETE' }),
+    requirements: () => request<IntelRequirement[]>('/requirements'),
+    createRequirement: (body: { code?: string; question: string; priority: number; ltiov?: string | null; owner_user_id?: string | null }) =>
+      request<IntelRequirement>('/requirements', { method: 'POST', body: JSON.stringify(body) }),
+    updateRequirement: (id: string, body: Partial<{ question: string; priority: number; ltiov: string | null; owner_user_id: string | null; status: string; answer: string }>) =>
+      request<IntelRequirement>(`/requirements/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    deleteRequirement: (id: string) => request<void>(`/requirements/${id}`, { method: 'DELETE' }),
+    linkRequirement: (id: string, investigationId: string) =>
+      request<IntelRequirement>(`/requirements/${id}/links`, { method: 'POST', body: JSON.stringify({ investigation_id: investigationId }) }),
+    unlinkRequirement: (id: string, investigationId: string) =>
+      request<IntelRequirement>(`/requirements/${id}/links/${investigationId}`, { method: 'DELETE' }),
+    caseRequirements: (investigationId: string) => request<CaseRequirement[]>(`/investigations/${investigationId}/requirements`),
+    briefing: (investigationId: string) => request<CaseBriefing>(`/investigations/${investigationId}/briefing`),
+    redactBriefing: (investigationId: string, body: { categories: string[]; terms: string[]; export: boolean }) =>
+      request<RedactResult>(`/investigations/${investigationId}/briefing/redact`, { method: 'POST', body: JSON.stringify(body) }),
+    compare: (ids: string[]) => request<CaseComparison>(`/investigations/compare?ids=${encodeURIComponent(ids.join(','))}`),
+  },
+  /** Decision log, handover briefs, case health, the stale-case radar and the workload view. */
+  continuity: {
+    decisions: (id: string) => request<CaseDecision[]>(`/investigations/${id}/decisions`),
+    recordDecision: (id: string, body: { title: string; decision: string; rationale?: string; alternatives?: string; supersedes_id?: string | null }) =>
+      request<CaseDecision>(`/investigations/${id}/decisions`, { method: 'POST', body: JSON.stringify(body) }),
+    reverseDecision: (id: string, decisionId: string, reason: string) =>
+      request<CaseDecision>(`/investigations/${id}/decisions/${decisionId}/reverse`, { method: 'POST', body: JSON.stringify({ reason }) }),
+    handovers: (id: string) => request<CaseHandover[]>(`/investigations/${id}/handovers`),
+    createHandover: (id: string, body: { to_user_id: string; summary: string; next_steps?: string; open_questions?: string; risks?: string; reassign: boolean }) =>
+      request<CaseHandover>(`/investigations/${id}/handovers`, { method: 'POST', body: JSON.stringify(body) }),
+    acknowledgeHandover: (id: string, handoverId: string, note: string) =>
+      request<CaseHandover>(`/investigations/${id}/handovers/${handoverId}/acknowledge`, { method: 'POST', body: JSON.stringify({ note }) }),
+    cancelHandover: (id: string, handoverId: string) =>
+      request<CaseHandover>(`/investigations/${id}/handovers/${handoverId}/cancel`, { method: 'POST' }),
+    pendingHandovers: () => request<PendingHandover[]>('/handovers/pending'),
+    health: (id: string) => request<CaseHealth>(`/investigations/${id}/health`),
+    stale: (days: number, mine: boolean) => request<StaleReport>(`/investigations/stale?days=${days}${mine ? '&mine=true' : ''}`),
+    workload: () => request<WorkloadReport>('/investigations/workload'),
+  },
+  /** Structured analytic techniques on an investigation (ACH, key assumptions, challenges) and the wording check. */
+  analysis: {
+    matrix: (id: string) => request<AchMatrix>(`/investigations/${id}/ach`),
+    addHypothesis: (id: string, body: { title: string; description?: string }) =>
+      request<AchMatrix>(`/investigations/${id}/ach/hypotheses`, { method: 'POST', body: JSON.stringify(body) }),
+    updateHypothesis: (id: string, hypothesisId: string, body: { title?: string; description?: string; status?: string }) =>
+      request<AchMatrix>(`/investigations/${id}/ach/hypotheses/${hypothesisId}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    deleteHypothesis: (id: string, hypothesisId: string) =>
+      request<AchMatrix>(`/investigations/${id}/ach/hypotheses/${hypothesisId}`, { method: 'DELETE' }),
+    addItem: (id: string, body: { label: string; evidence_id?: string | null; weight: AchWeight }) =>
+      request<AchMatrix>(`/investigations/${id}/ach/items`, { method: 'POST', body: JSON.stringify(body) }),
+    updateItem: (id: string, itemId: string, body: { label?: string; weight?: AchWeight }) =>
+      request<AchMatrix>(`/investigations/${id}/ach/items/${itemId}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    deleteItem: (id: string, itemId: string) => request<AchMatrix>(`/investigations/${id}/ach/items/${itemId}`, { method: 'DELETE' }),
+    setRating: (id: string, body: { item_id: string; hypothesis_id: string; rating: AchRating | null }) =>
+      request<AchMatrix>(`/investigations/${id}/ach/ratings`, { method: 'PUT', body: JSON.stringify(body) }),
+    assumptions: (id: string) => request<KeyAssumption[]>(`/investigations/${id}/assumptions`),
+    addAssumption: (id: string, body: { statement: string; status: string; basis?: string; wrong_if?: string; hypothesis_id?: string | null }) =>
+      request<KeyAssumption>(`/investigations/${id}/assumptions`, { method: 'POST', body: JSON.stringify(body) }),
+    updateAssumption: (id: string, assumptionId: string, body: Partial<Pick<KeyAssumption, 'statement' | 'status' | 'basis' | 'wrong_if' | 'hypothesis_id'>>) =>
+      request<KeyAssumption>(`/investigations/${id}/assumptions/${assumptionId}`, { method: 'PATCH', body: JSON.stringify(body) }),
+    deleteAssumption: (id: string, assumptionId: string) =>
+      request<void>(`/investigations/${id}/assumptions/${assumptionId}`, { method: 'DELETE' }),
+    challenges: (id: string) => request<AnalyticChallenge[]>(`/investigations/${id}/challenges`),
+    raiseChallenge: (id: string, body: { target_type: string; target_id?: string | null; body: string }) =>
+      request<AnalyticChallenge>(`/investigations/${id}/challenges`, { method: 'POST', body: JSON.stringify(body) }),
+    respondChallenge: (id: string, challengeId: string, body: { response: string; outcome: 'accepted' | 'rebutted' }) =>
+      request<AnalyticChallenge>(`/investigations/${id}/challenges/${challengeId}/respond`, { method: 'POST', body: JSON.stringify(body) }),
+    withdrawChallenge: (id: string, challengeId: string) =>
+      request<AnalyticChallenge>(`/investigations/${id}/challenges/${challengeId}/withdraw`, { method: 'POST' }),
+    checkWording: (body: { text: string; stated_confidence?: string }) =>
+      request<WordingResult>('/analysis/estimative-language', { method: 'POST', body: JSON.stringify(body) }),
+  },
   workspace: {
-    list: (params: { page?: number; pageSize?: number; status?: string; priority?: string; q?: string; tag?: string; sortBy?: string; sortDir?: string; includeArchived?: boolean }) => {
+    list: (params: { page?: number; pageSize?: number; status?: string; priority?: string; q?: string; tag?: string; sortBy?: string; sortDir?: string; includeArchived?: boolean; assignedUserId?: string; reviewerUserId?: string; followedByMe?: boolean }) => {
       const search = new URLSearchParams({ page: String(params.page ?? 1), page_size: String(params.pageSize ?? 20) })
       if (params.status) search.set('status', params.status)
       if (params.priority) search.set('priority', params.priority)
@@ -510,11 +878,50 @@ export const api = {
       if (params.sortBy) search.set('sort_by', params.sortBy)
       if (params.sortDir) search.set('sort_dir', params.sortDir)
       if (params.includeArchived) search.set('include_archived', 'true')
+      if (params.assignedUserId) search.set('assigned_user_id', params.assignedUserId)
+      if (params.reviewerUserId) search.set('reviewer_user_id', params.reviewerUserId)
+      if (params.followedByMe) search.set('followed_by_me', 'true')
       return request<Page<WorkspaceInvestigation>>(`/investigations?${search.toString()}`)
     },
     get: (id: string) => request<WorkspaceInvestigation>(`/investigations/${id}`),
-    create: (payload: { title: string; description?: string; priority?: string; purpose?: string; tags?: string[]; is_restricted?: boolean; initial_status?: string }) =>
+    create: (payload: { title: string; description?: string; priority?: string; purpose?: string; tags?: string[]; is_restricted?: boolean; initial_status?: string; due_date?: string; template?: string }) =>
       request<WorkspaceInvestigation>('/investigations', { method: 'POST', body: JSON.stringify(payload) }),
+    relations: (id: string) => request<RelationList>(`/investigations/${id}/relations`),
+    addRelation: (id: string, payload: { to_investigation_id: string; kind: string; note?: string }) =>
+      request<InvestigationRelation>(`/investigations/${id}/relations`, { method: 'POST', body: JSON.stringify(payload) }),
+    removeRelation: (id: string, relationId: string) => request<void>(`/investigations/${id}/relations/${relationId}`, { method: 'DELETE' }),
+    followUp: (id: string, payload: { title?: string; copy_open_tasks: boolean }) =>
+      request<WorkspaceInvestigation>(`/investigations/${id}/follow-up`, { method: 'POST', body: JSON.stringify(payload) }),
+    pinNote: (id: string, noteId: string) => request<InvestigationNote>(`/investigations/${id}/notes/${noteId}/pin`, { method: 'PUT' }),
+    unpinNote: (id: string, noteId: string) => request<InvestigationNote>(`/investigations/${id}/notes/${noteId}/pin`, { method: 'DELETE' }),
+    taskProgress: (ids: string[]) =>
+      request<Record<string, TaskProgress>>(`/investigations/task-progress?ids=${encodeURIComponent(ids.join(','))}`),
+    calendar: (start: string, end: string, mine: boolean) =>
+      request<CalendarItem[]>(`/investigations/calendar?start=${start}&end=${end}${mine ? '&mine=true' : ''}`),
+    casePolicy: () => request<CasePolicy>('/organization/case-policy'),
+    evidenceGrade: (evidenceId: string) => request<EvidenceGrade>(`/evidence/${evidenceId}/grade`),
+    setEvidenceGrade: (evidenceId: string, body: { source_reliability: string | null; info_credibility: string | null }) =>
+      request<EvidenceGrade>(`/evidence/${evidenceId}/grade`, { method: 'PUT', body: JSON.stringify(body) }),
+    updateCasePolicy: (body: CasePolicy) => request<CasePolicy>('/organization/case-policy', { method: 'PUT', body: JSON.stringify(body) }),
+    /** The list as CSV with the given address filters (bearer-protected, so fetched and saved as a blob). */
+    exportListCsv: async (search: string): Promise<{ truncated: boolean }> => {
+      const { text, filename, truncated } = await requestCsv(`/investigations/export.csv${search ? `?${search}` : ''}`)
+      const url = URL.createObjectURL(new Blob(['\ufeff', text], { type: 'text/csv;charset=utf-8' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename
+      link.click()
+      URL.revokeObjectURL(url)
+      return { truncated }
+    },
+    savedViews: (page: string) => request<SavedView[]>(`/saved-views?page=${encodeURIComponent(page)}`),
+    saveView: (payload: { page: string; name: string; query: string }) =>
+      request<SavedView>('/saved-views', { method: 'POST', body: JSON.stringify(payload) }),
+    deleteView: (viewId: string) => request<void>(`/saved-views/${viewId}`, { method: 'DELETE' }),
+    bulkUpdate: (payload: InvestigationBulkUpdate) =>
+      request<InvestigationBulkResult>('/investigations/bulk-update', { method: 'POST', body: JSON.stringify(payload) }),
+    setDueDate: (id: string, dueDate: string | null) =>
+      request<WorkspaceInvestigation>(`/investigations/${id}`, { method: 'PATCH', body: JSON.stringify({ due_date: dueDate }) }),
     dashboard: () => request<WorkspaceDashboardSummary>('/investigation-dashboard/summary'),
     transition: (id: string, to_status: string, reason?: string) =>
       request<WorkspaceInvestigation>(`/investigations/${id}/transition`, { method: 'POST', body: JSON.stringify({ to_status, reason }) }),
@@ -523,6 +930,18 @@ export const api = {
     addMember: (id: string, user_id: string, role: string) =>
       request<InvestigationMember>(`/investigations/${id}/members`, { method: 'POST', body: JSON.stringify({ user_id, role }) }),
     removeMember: (id: string, userId: string) => request<void>(`/investigations/${id}/members/${userId}`, { method: 'DELETE' }),
+    tasks: (id: string) => request<InvestigationTask[]>(`/investigations/${id}/tasks`),
+    templates: () => request<InvestigationTemplate[]>('/investigations/templates'),
+    createTemplate: (payload: InvestigationTemplateInput) =>
+      request<InvestigationTemplate>('/investigations/templates', { method: 'POST', body: JSON.stringify(payload) }),
+    updateTemplate: (templateId: string, payload: Partial<InvestigationTemplateInput>) =>
+      request<InvestigationTemplate>(`/investigations/templates/${templateId}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+    deleteTemplate: (templateId: string) => request<void>(`/investigations/templates/${templateId}`, { method: 'DELETE' }),
+    createTask: (id: string, payload: { title: string; assignee_user_id?: string; due_date?: string }) =>
+      request<InvestigationTask>(`/investigations/${id}/tasks`, { method: 'POST', body: JSON.stringify(payload) }),
+    updateTask: (id: string, taskId: string, payload: { title?: string; assignee_user_id?: string | null; due_date?: string | null; done?: boolean }) =>
+      request<InvestigationTask>(`/investigations/${id}/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+    deleteTask: (id: string, taskId: string) => request<void>(`/investigations/${id}/tasks/${taskId}`, { method: 'DELETE' }),
     links: (id: string) => request<InvestigationLink[]>(`/investigations/${id}/links`),
     addLink: (id: string, record_type: string, record_id: string, note?: string) =>
       request<InvestigationLink>(`/investigations/${id}/links`, { method: 'POST', body: JSON.stringify({ record_type, record_id, note }) }),
@@ -558,6 +977,11 @@ export const api = {
     notes: (id: string, evidenceId?: string) =>
       request<InvestigationNote[]>(`/investigations/${id}/notes${evidenceId ? `?evidence_id=${encodeURIComponent(evidenceId)}` : ''}`),
     noteKinds: (id: string) => request<NoteKindInfo[]>(`/investigations/${id}/note-kinds`),
+    mentionable: (id: string) => request<MentionableUser[]>(`/investigations/${id}/mentionable`),
+    myWork: () => request<MyWork>('/investigations/my-work'),
+    followState: (id: string) => request<FollowState>(`/investigations/${id}/follow`),
+    setFollowing: (id: string, following: boolean) =>
+      request<FollowState>(`/investigations/${id}/follow`, { method: following ? 'PUT' : 'DELETE' }),
     createNote: (id: string, payload: { body: string; note_kind: string; tags?: string[]; evidence_id?: string; parent_note_id?: string; assignee_user_id?: string }) =>
       request<InvestigationNote>(`/investigations/${id}/notes`, { method: 'POST', body: JSON.stringify(payload) }),
     updateNote: (id: string, noteId: string, payload: { expected_version: number; body?: string; resolution_status?: string; change_summary?: string }) =>
@@ -743,6 +1167,8 @@ export const api = {
     linkEvidence: (id: string, payload: { role: string; event_id?: string; evidence_id?: string; note?: string }) =>
       request<AssessmentEvidenceLink>(`/assessments/${id}/evidence`, { method: 'POST', body: JSON.stringify(payload) }),
     listEvidenceLinks: (id: string) => request<AssessmentEvidenceLink[]>(`/assessments/${id}/evidence`),
+    supersede: (id: string, reason: string) =>
+      request<Assessment>(`/assessments/${id}/supersede`, { method: 'POST', body: JSON.stringify({ reason }) }),
   },
   fusion: {
     run: (payload: { time_window_seconds?: number; spatial_threshold_meters?: number; spatial_conflict_threshold_meters?: number } = {}) =>

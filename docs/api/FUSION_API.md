@@ -43,11 +43,12 @@ here is hand-maintained separately from the actual route code.
 |---|---|---|
 | `GET /assessments` | `ASSESSMENT_READ` | Paginated list; optional `status` filter (query param is literally named `status`, aliased in the route to avoid shadowing Python's builtin) |
 | `POST /assessments` | `ASSESSMENT_MANAGE` | Create -- always starts `version=1`, `status="draft"` |
-| `GET /assessments/{id}` | `ASSESSMENT_READ` | Detail |
-| `PATCH /assessments/{id}` | `ASSESSMENT_MANAGE` | Partial update. Snapshots the PRE-update state into a new `AssessmentRevision` first, then applies changes and bumps `version`. `status` moves are validated against the allowed-transition graph (400 for an invalid move); unknown field names are rejected (400); `change_note` is accepted but not itself a tracked field -- it's attached to the revision instead |
+| `GET /assessments/{id}` | `ASSESSMENT_READ` | Detail, including `supersedes_assessment_id` (the assessment this one replaced, if any) |
+| `PATCH /assessments/{id}` | `ASSESSMENT_MANAGE` | Partial update. Snapshots the PRE-update state into a new `AssessmentRevision` first, then applies changes and bumps `version`. `status` moves are validated against the allowed-transition graph (400 for an invalid move; 403 when the organization's review policy requires a second person to publish and the caller is the author); unknown field names are rejected (400); `change_note` is accepted but not itself a tracked field -- it's attached to the revision instead |
 | `GET /assessments/{id}/revisions` | `ASSESSMENT_READ` | Full version history, ascending |
 | `POST /assessments/{id}/evidence` | `ASSESSMENT_MANAGE` | Link an Event or Evidence item as `supporting`/`contradicting`. Idempotent -- a duplicate submission returns the existing link, not a new one |
 | `GET /assessments/{id}/evidence` | `ASSESSMENT_READ` | All evidence links for this assessment |
+| `POST /assessments/{id}/supersede` | `ASSESSMENT_MANAGE` | Body `{"reason"}` (3-480 characters). Replaces a **published or archived** assessment with a new draft copied from it (content and evidence links), `201` with the new draft. The old one keeps its status and content, gets a revision whose `change_note` is `Superseded: <reason>`, and points at the new one; afterwards it accepts status changes only (other edits and new evidence links: 400). `400` for a draft or one in review (edit it directly), `409` if already superseded (claimed atomically, so concurrent requests produce one draft). Audited `assessment.supersede` (with the reason) and `assessment.create` |
 
 ## Fusion: `app/api/routes/fusion.py`
 
@@ -81,11 +82,7 @@ here is hand-maintained separately from the actual route code.
 No endpoint to delete an Evidence item, EvidenceRelationship, Conflict,
 Assessment, or FusionJob -- same retention/deletion-out-of-scope stance
 as the data platform. No bulk/batch submission endpoint for relationships or
-evidence links -- one call creates one row (idempotently). No
-`POST /assessments/{id}/supersede` route -- the underlying
-`assessment_service.supersede_assessment()` function exists and is
-unit-tested, but is not yet wired to a route (see
-`docs/workflows/ASSESSMENT_LIFECYCLE.md`'s "what this does NOT do").
+evidence links -- one call creates one row (idempotently).
 No webhook/callback surface -- `/fusion/run` is pull-only, triggered by
 an explicit authorized call, never a background schedule.
 

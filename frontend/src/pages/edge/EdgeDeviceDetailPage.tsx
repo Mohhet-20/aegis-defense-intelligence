@@ -351,17 +351,17 @@ function OverviewTab({
         <h2 className="mb-2 text-sm font-semibold text-slate-200">Capabilities &amp; model manifest</h2>
         <Row label="Capabilities" value={device.capabilities.length ? device.capabilities.join(', ') : '--'} />
         <Row label="Inference backends" value={device.inference_backends.length ? device.inference_backends.join(', ') : '--'} />
-        <pre className="mt-2 overflow-x-auto rounded-md bg-charcoal-900 p-3 text-xs text-slate-400">{JSON.stringify(device.model_manifest, null, 2)}</pre>
+        <pre tabIndex={0} className="mt-2 overflow-x-auto rounded-md bg-charcoal-900 p-3 text-xs text-slate-400">{JSON.stringify(device.model_manifest, null, 2)}</pre>
         {device.local_storage_status && (
           <>
             <h3 className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Local storage status</h3>
-            <pre className="overflow-x-auto rounded-md bg-charcoal-900 p-3 text-xs text-slate-400">{JSON.stringify(device.local_storage_status, null, 2)}</pre>
+            <pre tabIndex={0} className="overflow-x-auto rounded-md bg-charcoal-900 p-3 text-xs text-slate-400">{JSON.stringify(device.local_storage_status, null, 2)}</pre>
           </>
         )}
         {device.last_resource_metrics && (
           <>
             <h3 className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Last resource metrics</h3>
-            <pre className="overflow-x-auto rounded-md bg-charcoal-900 p-3 text-xs text-slate-400">{JSON.stringify(device.last_resource_metrics, null, 2)}</pre>
+            <pre tabIndex={0} className="overflow-x-auto rounded-md bg-charcoal-900 p-3 text-xs text-slate-400">{JSON.stringify(device.last_resource_metrics, null, 2)}</pre>
           </>
         )}
       </Card>

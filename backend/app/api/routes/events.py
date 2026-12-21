@@ -17,18 +17,28 @@ from app.services import audit_service, correlation_service, event_service, expo
 router = APIRouter(prefix="/events", tags=["events"])
 
 
+def _search(q: Optional[str]) -> Optional[str]:
+    if len(event_service.search_words(q)) > event_service.MAX_SEARCH_WORDS:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            detail=f"Search for at most {event_service.MAX_SEARCH_WORDS} words")
+    return q
+
+
 @router.get("", response_model=Page[EventResponse])
 def list_events(
     event_type: Optional[str] = Query(default=None),
     source_id: Optional[str] = Query(default=None),
     priority: Optional[str] = Query(default=None),
     data_origin: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=None, max_length=200,
+                             description="Keywords: every word must appear in the title or description."),
     page_params: PageParams = Depends(),
     current_user: AuthenticatedUser = Depends(require_permission(Permission.EVENT_READ)),
     db: Session = Depends(get_db),
 ) -> Page:
     stmt = event_service.list_events_query(
         current_user.organization_id, event_type=event_type, source_id=source_id, priority=priority, data_origin=data_origin,
+        q=_search(q),
     )
     return paginate(db, stmt, page_params.page, page_params.page_size, EventResponse)
 
@@ -41,6 +51,8 @@ def export_events(
     source_id: Optional[str] = Query(default=None),
     priority: Optional[str] = Query(default=None),
     data_origin: Optional[str] = Query(default=None),
+    q: Optional[str] = Query(default=None, max_length=200,
+                             description="Keywords: every word must appear in the title or description."),
     current_user: AuthenticatedUser = Depends(require_permission(Permission.DATA_EXPORT)),
     db: Session = Depends(get_db),
 ) -> Response:
@@ -50,18 +62,19 @@ def export_events(
     Only normalized Event fields are exported -- never a raw payload."""
     stmt = event_service.list_events_query(
         current_user.organization_id, event_type=event_type, source_id=source_id, priority=priority, data_origin=data_origin,
+        q=_search(q),
     )
     rows = db.execute(stmt.limit(export_service.MAX_EXPORT_ROWS + 1)).scalars().all()
     if len(rows) > export_service.MAX_EXPORT_ROWS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"this filter would export more than {export_service.MAX_EXPORT_ROWS} rows -- narrow the filters (event_type/source_id/priority/data_origin) before exporting",
+            detail=f"this filter would export more than {export_service.MAX_EXPORT_ROWS} rows -- narrow the filters (event_type/source_id/priority/data_origin/q) before exporting",
         )
 
     audit_service.record(
         db, action="event.export", actor_user_id=current_user.id, organization_id=current_user.organization_id,
         target_type="event_export", target_id=None, request_id=getattr(request.state, "request_id", None),
-        context_metadata={"format": format, "row_count": len(rows), "filters": {"event_type": event_type, "source_id": source_id, "priority": priority, "data_origin": data_origin}},
+        context_metadata={"format": format, "row_count": len(rows), "filters": {"event_type": event_type, "source_id": source_id, "priority": priority, "data_origin": data_origin, "q": q}},
     )
     db.commit()
 

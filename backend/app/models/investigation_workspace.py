@@ -5,10 +5,10 @@ checks, note revisions) are append-only: no service updates or deletes them.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import JSON, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Date, ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, OrgScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
@@ -33,6 +33,67 @@ class InvestigationMember(Base, UUIDPrimaryKeyMixin, TimestampMixin, OrgScopedMi
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     role: Mapped[str] = mapped_column(String(20), nullable=False, default="member")
     added_by_user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class InvestigationTask(Base, UUIDPrimaryKeyMixin, TimestampMixin, OrgScopedMixin):
+    """A checklist item inside an investigation, optionally assigned and dated. Changes are audited."""
+    __tablename__ = "investigation_tasks"
+
+    organization_id: Mapped[str] = mapped_column(String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    investigation_id: Mapped[str] = mapped_column(String(36), ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    assignee_user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    done_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    done_by_user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_by_user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class InvestigationTemplateRecord(Base, UUIDPrimaryKeyMixin, TimestampMixin, OrgScopedMixin):
+    """A starting point for new investigations that an administrator defined for their organization,
+    offered next to the built-in ones (app/services/investigation_templates.py). Cases created from it
+    copy its values; editing or deleting it later does not change them. Changes are audited."""
+    __tablename__ = "investigation_templates"
+    __table_args__ = (UniqueConstraint("organization_id", "name", name="uq_investigation_template_name"),)
+
+    organization_id: Mapped[str] = mapped_column(String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    priority: Mapped[str] = mapped_column(String(20), nullable=False, default="normal")
+    tags: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    purpose: Mapped[str] = mapped_column(String(2000), nullable=False, default="")
+    tasks: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    created_by_user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_by_user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+RELATION_KINDS = ("related", "duplicate", "follow_up")
+
+
+class InvestigationRelation(Base, UUIDPrimaryKeyMixin, TimestampMixin, OrgScopedMixin):
+    """A link between two investigations of one organization. ``related`` is symmetric; ``duplicate``
+    reads "from duplicates to" and ``follow_up`` "from follows up to". One link per pair, either way
+    round. Each side is shown only to people who can open the other case. Changes are audited."""
+    __tablename__ = "investigation_relations"
+    __table_args__ = (UniqueConstraint("from_investigation_id", "to_investigation_id", name="uq_investigation_relation"),)
+
+    organization_id: Mapped[str] = mapped_column(String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    from_investigation_id: Mapped[str] = mapped_column(String(36), ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False, index=True)
+    to_investigation_id: Mapped[str] = mapped_column(String(36), ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False, index=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False, default="related")
+    note: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    created_by_user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class InvestigationFollower(Base, UUIDPrimaryKeyMixin, TimestampMixin, OrgScopedMixin):
+    """Someone who asked to hear about an investigation's notes and status changes. Personal and
+    reversible, so not audited; access is checked again whenever a notice is sent."""
+    __tablename__ = "investigation_followers"
+    __table_args__ = (UniqueConstraint("investigation_id", "user_id", name="uq_investigation_follower"),)
+
+    organization_id: Mapped[str] = mapped_column(String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True)
+    investigation_id: Mapped[str] = mapped_column(String(36), ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
 
 
 class InvestigationStatusHistory(Base, UUIDPrimaryKeyMixin, TimestampMixin, OrgScopedMixin):
@@ -99,6 +160,9 @@ class InvestigationNote(Base, UUIDPrimaryKeyMixin, TimestampMixin, OrgScopedMixi
     resolved_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
     # Optimistic concurrency token; incremented on every edit.
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    # Pinned notes are shown first, and on the case's Overview (at most 5 per investigation).
+    pinned_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    pinned_by_user_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
 
 
 class InvestigationNoteRevision(Base, UUIDPrimaryKeyMixin, TimestampMixin, OrgScopedMixin):

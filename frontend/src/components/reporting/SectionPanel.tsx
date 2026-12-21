@@ -43,7 +43,7 @@ function TableView({ id, t, env, onPick }: { id: string; t: AnalyticsTable; env:
       ) : null}
       <details className="mt-1">
         <summary className="cursor-pointer text-xs text-slate-500">View as table ({t.rows.length} rows · unit: {t.unit})</summary>
-        <div className="mt-1 overflow-x-auto">
+        <div className="mt-1 overflow-x-auto focus-visible:outline-2 focus-visible:outline-accent-400" tabIndex={0} role="region" aria-label="Scrollable table">
           <table className="w-full text-left text-xs">
             <caption className="sr-only">{t.title}</caption>
             <thead><tr className="text-slate-500">{t.columns.map((c) => <th key={c} scope="col" className="px-2 py-1 font-medium">{humanize(c)}</th>)}</tr></thead>
@@ -74,8 +74,10 @@ export function SectionPanel({ env, title, onPick, hideTables = [] }: { env: Sec
             {Object.entries(env.values).map(([id, v]) => (
               <div key={id} className="rounded-md border border-charcoal-700 bg-charcoal-900/50 px-3 py-2">
                 <dt className="text-xs text-slate-400"><abbr title={defs[id]?.definition ?? id} className="cursor-help no-underline decoration-dotted underline-offset-2 hover:underline">{defs[id]?.label ?? humanize(id)}</abbr></dt>
-                <dd className={`text-lg tabular-nums ${v.value === null ? 'text-slate-500' : 'text-slate-100'}`}>{fmtMetric(v)}</dd>
-                {v.n !== null && <div className="text-[11px] text-slate-500">n = {v.n.toLocaleString()}</div>}
+                <dd className={`text-lg tabular-nums ${v.value === null ? 'text-slate-500' : 'text-slate-100'}`}>
+                  {fmtMetric(v)}
+                  {v.n !== null && <span className="block text-[11px] text-slate-500">n = {v.n.toLocaleString()}</span>}
+                </dd>
               </div>
             ))}
           </dl>

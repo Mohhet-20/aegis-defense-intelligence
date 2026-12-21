@@ -17,7 +17,8 @@ export function DataTable<T extends { id: string }>({
   onRowClick?: (row: T) => void
 }) {
   return (
-    <div className="overflow-x-auto rounded-lg border border-charcoal-600/60">
+    // Focusable so keyboard users can scroll a wide table (WCAG 2.1.1).
+    <div className="overflow-x-auto rounded-lg border border-charcoal-600/60 focus-visible:outline-2 focus-visible:outline-accent-400" tabIndex={0} role="region" aria-label="Scrollable table">
       <table className="w-full text-left text-sm">
         <thead>
           <tr className="border-b border-charcoal-600/60 bg-charcoal-800/80 text-xs uppercase tracking-wide text-slate-500">

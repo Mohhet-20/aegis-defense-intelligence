@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
-from app.api.routes.auth import _tokens
+from app.api.routes.auth import _tokens, start_session
 from app.core.config import get_settings
 from app.core.rate_limit import limiter
 from app.db.session import get_db
@@ -39,9 +39,11 @@ def demo_session(request: Request, response: Response, db: Session = Depends(get
     user = db.query(User).filter_by(username=GUEST_USERNAME).first()
     if user is None or not user.is_active or user.role == "administrator":
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="The demo is not available")
+    issued = start_session(db, user, request)
     audit_service.record(
         db, action="auth.demo_session", actor_user_id=user.id, organization_id=user.organization_id,
         outcome="success", request_id=getattr(request.state, "request_id", None),
+        context_metadata={"session_id": issued.session_id},
     )
     db.commit()
-    return _tokens(user, request, response)
+    return _tokens(db, user, issued, request, response)

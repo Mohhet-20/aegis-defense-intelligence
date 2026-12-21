@@ -4,6 +4,10 @@ import { useAuth } from '../context/auth'
 import type { AuditRecord, User } from '../types/api'
 import type { RoleMatrix } from '../types/governance'
 import { DataTable } from '../components/tables/DataTable'
+import { MfaPolicyPanel } from '../components/access/MfaPolicyPanel'
+import { ReviewPolicyPanel } from '../components/access/ReviewPolicyPanel'
+import { InvestigationTemplatesPanel } from '../components/access/InvestigationTemplatesPanel'
+import { CasePolicyPanel } from '../components/access/CasePolicyPanel'
 import { Button, Card, ErrorState, Field, Modal, PageHeader, Spinner, StatusPill, Tabs, inputClass } from '../components/ui/Primitives'
 
 const ROLES = ['administrator', 'analyst', 'investigator', 'viewer']
@@ -39,7 +43,7 @@ export function AccessAdminPage() {
       />
       {error && <ErrorState message={error} />}
       {notice && <div className="mb-3 rounded-md border border-status-good/40 bg-status-good/10 px-3 py-2 text-sm text-status-good">{notice}</div>}
-      <Tabs tabs={[{ key: 'users', label: 'Users' }, { key: 'roles', label: 'Roles & permissions' }]} active={tab} onChange={setTab} />
+      <Tabs tabs={[{ key: 'users', label: 'Users' }, { key: 'mfa', label: 'Two-factor policy' }, { key: 'review', label: 'Review policy' }, { key: 'templates', label: 'Case templates' }, { key: 'cases', label: 'Case policy' }, { key: 'roles', label: 'Roles & permissions' }]} active={tab} onChange={setTab} />
       {!users && !error && <Spinner />}
       {tab === 'users' && users && (
         <DataTable
@@ -49,13 +53,17 @@ export function AccessAdminPage() {
             {
               header: 'Role',
               render: (u) => (
-                <select className={inputClass} value={u.role} disabled={u.id === me?.id}
+                <select aria-label={`Role for ${u.username}`} className={inputClass} value={u.role} disabled={u.id === me?.id}
                   onChange={(e) => act(() => governanceApi.updateUser(u.id, { role: e.target.value }), `Role updated for ${u.username}; their sessions were revoked.`)}>
                   {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
                 </select>
               ),
             },
             { header: 'Status', render: (u) => <StatusPill status={u.is_active ? 'active' : 'disabled'} /> },
+            {
+              header: '2FA',
+              render: (u) => (u.mfa_enabled ? <span className="text-xs text-green-300">On</span> : <span className="text-xs text-slate-500">Off</span>),
+            },
             { header: 'Last sign-in', render: (u) => (u.last_login_at ? new Date(u.last_login_at).toLocaleString() : 'never') },
             {
               header: 'Actions',
@@ -69,6 +77,13 @@ export function AccessAdminPage() {
                   )}
                   <Button variant="secondary" onClick={() => act(() => governanceApi.revokeUserSessions(u.id), `Sessions revoked for ${u.username}.`)}>Revoke sessions</Button>
                   <Button variant="secondary" onClick={() => { setResetFor(u); setNewPassword('') }}>Reset password</Button>
+                  {u.mfa_enabled && u.id !== me?.id && (
+                    <Button variant="secondary"
+                      onClick={() => window.confirm(`Turn off two-factor authentication for ${u.username}? They will be signed out everywhere and can sign in with their password alone until they set it up again.`)
+                        && act(() => governanceApi.resetMfa(u.id), `Two-factor authentication turned off for ${u.username}; their sessions were revoked.`)}>
+                      Turn off 2FA
+                    </Button>
+                  )}
                   <Button variant="secondary" onClick={() => governanceApi.accessHistory(u.id).then((rows) => setHistory({ user: u, rows })).catch((e) => setError(e.message))}>History</Button>
                 </div>
               ),
@@ -76,6 +91,10 @@ export function AccessAdminPage() {
           ]}
         />
       )}
+      {tab === 'mfa' && <MfaPolicyPanel myRole={me?.role} />}
+      {tab === 'review' && <ReviewPolicyPanel />}
+      {tab === 'templates' && <InvestigationTemplatesPanel />}
+      {tab === 'cases' && <CasePolicyPanel />}
       {tab === 'roles' && matrix && (
         <div className="grid gap-4 md:grid-cols-2">
           {matrix.roles.map((r) => (

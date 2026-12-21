@@ -56,7 +56,7 @@ function Overview({ sc, sim, canWrite, onChanged }: { sc: Scenario; sim: Simulat
             <div className="mt-3 flex gap-2"><Button onClick={save}>Save changes</Button><Button variant="secondary" onClick={() => { setEditing(false); setParams(sc.params) }}>Cancel</Button></div>
           </>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-accent-400" tabIndex={0} role="region" aria-label="Scrollable table">
             <table className="w-full text-left text-sm"><caption className="sr-only">Scenario parameters</caption>
               <thead><tr className="text-xs uppercase text-slate-500"><th scope="col" className="py-1 pr-3">Parameter</th><th scope="col" className="pr-3">Value</th><th scope="col" className="pr-3">Allowed range</th><th scope="col">Description</th></tr></thead>
               <tbody>{sim.parameters.map((p) => (

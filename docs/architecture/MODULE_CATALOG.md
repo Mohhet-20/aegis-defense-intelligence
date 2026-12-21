@@ -21,8 +21,15 @@ of files with one responsibility (typically `models/X.py` + `schemas/X.py`
 - **Authorization**: `/login` and `/refresh` are unauthenticated by
   nature; `/me` requires a valid token.
 - **Status**: IMPLEMENTED — real bcrypt hashing, real JWT issuance/
-  verification, real lockout after `MAX_FAILED_LOGIN_ATTEMPTS`.
-- **Future extension**: token revocation list, SSO/OIDC.
+  verification, real lockout after `MAX_FAILED_LOGIN_ATTEMPTS`; single-use
+  refresh tokens with reuse detection and per-device sessions
+  (`auth_session_service.py`); TOTP two-factor sign-in (`mfa_service.py`),
+  required per role by `security_policy_service.py`; idle sign-out in the
+  browser (`SESSION_IDLE_TIMEOUT_MINUTES`); account-security notices to the
+  user (`account_notice_service.py`); passkeys and security keys as a
+  second factor (`webauthn_service.py`, py_webauthn). See
+  `docs/security/AUTHENTICATION_AND_AUTHORIZATION.md`.
+- **Future extension**: SSO/OIDC, passwordless sign-in, a policy requiring passkeys.
 
 ### 2. User and organization management
 - **Responsibility**: user CRUD, role assignment, organization record.
@@ -67,6 +74,9 @@ of files with one responsibility (typically `models/X.py` + `schemas/X.py`
 - **Main APIs**: `GET /api/v1/events`, `GET /api/v1/events/{id}`,
   `GET /api/v1/events/export`, `GET /api/v1/events/{id}/raw-record`,
   `GET /api/v1/events/{id}/correlations`.
+  The list and export take a keyword search `q` (`event_service.keyword_conditions`,
+  shared with watchlists, module 20); `GET /api/v1/search/quick` serves the
+  Ctrl+K palette (`quick_find_service.py`).
 - **Status**: IMPLEMENTED, extended — events are still
   created only via the ingestion pipeline (module 5) or seed data, never
   a raw "create event" POST, because every event must carry real
@@ -126,7 +136,9 @@ of files with one responsibility (typically `models/X.py` + `schemas/X.py`
   `collaborator_user_ids`; `evidence_refs` can now hold real `Evidence.id`
   values from module 15 below, though no dedicated endpoint links them yet).
 - **Main APIs**: `GET/POST /api/v1/investigations`,
-  `GET/PATCH /api/v1/investigations/{id}`.
+  `GET/PATCH /api/v1/investigations/{id}`, `GET /api/v1/investigations/my-work`
+  (the caller's queue: assigned cases, cases to review, open questions;
+  `app/services/my_work_service.py`).
 - **Status**: IMPLEMENTED.
 - **Future extension**: a dedicated investigation<->evidence linking
   endpoint (today `evidence_refs` is a free-form JSON list, not validated
@@ -157,9 +169,12 @@ of files with one responsibility (typically `models/X.py` + `schemas/X.py`
 - **Status**: IMPLEMENTED — real writes on every user/source/
   investigation/ingestion mutation; no update or delete route exists
   for audit records, by design. Documented explicitly in
-  `docs/security/SECURITY_BASELINE.md` as an append-only *application*
-  log, not a cryptographically tamper-evident one (Section 16's
-  required distinction).
+  `docs/security/SECURITY_BASELINE.md` as an append-only, hash-chained
+  log: tamper-evident (`GET /api/v1/audit/integrity`,
+  `app/services/audit_chain.py`), not tamper-proof. Ed25519-signed
+  checkpoints of the chain head (`POST /api/v1/audit/checkpoint`,
+  `/checkpoint/verify`, `app/services/audit_checkpoint.py`) also expose a
+  full rewrite of history once a checkpoint is kept outside the system.
 
 ### 11. System health and operational status
 - **Responsibility**: liveness/readiness, DB connectivity check.
@@ -261,13 +276,18 @@ reused-vs-new rationale.
 - **Main APIs**: `GET/POST /api/v1/assessments`,
   `GET/PATCH /api/v1/assessments/{id}`,
   `GET /api/v1/assessments/{id}/revisions`,
+  `POST /api/v1/assessments/{id}/supersede`,
   `GET/POST /api/v1/assessments/{id}/evidence`.
 - **Status**: IMPLEMENTED — see
   `app/services/assessment_service.py` and
   `docs/workflows/ASSESSMENT_LIFECYCLE.md`.
-- **Future extension**: a `POST /assessments/{id}/supersede` route — the
-  underlying `supersede_assessment()` function exists and is tested, but
-  is not yet wired to an endpoint.
+- **Separation of duties**: optional organization review policy
+  (`GET/PUT /api/v1/organization/review-policy`): the author cannot publish.
+- **Supersession**: `POST /api/v1/assessments/{id}/supersede` replaces a
+  published or archived assessment with a new draft copied from it; the old
+  one is kept, records the reason and links to its replacement.
+- **Future extension**: a side-by-side comparison of an assessment and its
+  replacement.
 
 ### 19. Fusion orchestration and evidence graph
 - **Responsibility**: the one explicit, authorized entry point that
@@ -282,6 +302,23 @@ reused-vs-new rationale.
 - **Status**: IMPLEMENTED — see
   `app/services/fusion_service.py`, `app/services/graph_service.py`,
   `docs/analytics/EVIDENCE_GRAPH.md`.
+
+### 20. Watchlists and notifications
+- **Responsibility**: per-user saved event filters matched against each
+  finished ingestion job's accepted events; in-app notifications (also
+  used by module 1's account-security notices and by investigation
+  notices: @mentions in notes, review questions, assignment, membership,
+  `app/services/collaboration_notice_service.py`).
+- **Owned data**: `Watchlist`, `Notification`.
+- **Main APIs**: `/api/v1/watchlists` (CRUD, `/{id}/preview`),
+  `/api/v1/notifications` (`/unread-count`, `/{id}/read`, `/read-all`).
+- **Dependencies**: Event management (module 4), ingestion (module 5).
+- **Authorization**: `event:read` for watchlists; both private to their
+  owner (another user's id answers 404); the owner's access is re-checked
+  at match time.
+- **Status**: IMPLEMENTED — `app/services/watchlist_service.py`;
+  see `docs/workflows/WATCHLISTS_AND_NOTIFICATIONS.md`.
+- **Future extension**: delivery outside the application (e-mail, webhooks).
 
 ## Documented extension points (not implemented — contracts only)
 

@@ -10,7 +10,7 @@
 # docker-compose.yml (PostgreSQL, nginx, persistent volumes) instead.
 
 # ---- 1. frontend build ---------------------------------------------------------------
-FROM node:22-slim AS web
+FROM node:24-slim AS web
 WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -19,13 +19,15 @@ COPY frontend/ ./
 # tile usage policy (attribution shown on the map). Pass an empty value to disable tiles.
 ARG VITE_MAP_TILE_URL=https://tile.openstreetmap.org/{z}/{x}/{y}.png
 ARG VITE_MAP_TILE_ATTRIBUTION="&copy; OpenStreetMap contributors"
-ENV VITE_MAP_TILE_URL=$VITE_MAP_TILE_URL VITE_MAP_TILE_ATTRIBUTION=$VITE_MAP_TILE_ATTRIBUTION
+# Link to the public source shown on the sign-in page; pass an empty value to hide it.
+ARG VITE_SOURCE_URL=https://github.com/Mohhet-20/aegis-defense-intelligence
+ENV VITE_MAP_TILE_URL=$VITE_MAP_TILE_URL VITE_MAP_TILE_ATTRIBUTION=$VITE_MAP_TILE_ATTRIBUTION VITE_SOURCE_URL=$VITE_SOURCE_URL
 # The exact Content-Security-Policy nginx would serve (frontend/nginx.conf + tile host).
 RUN npm run build \
  && node --input-type=module -e "import {previewCsp} from './deploy/csp.mjs'; process.stdout.write(previewCsp('nginx.conf', process.env.VITE_MAP_TILE_URL))" > /web/csp.txt
 
 # ---- 2. backend + built frontend ---------------------------------------------------------
-FROM python:3.13-slim-bookworm
+FROM python:3.13-slim-trixie
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 
 # Hugging Face Spaces run containers as uid 1000.

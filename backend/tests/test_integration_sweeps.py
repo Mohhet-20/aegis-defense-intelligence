@@ -29,13 +29,36 @@ PUBLIC_OPS = {
     # nothing else unless DEMO_MODE is on (tests/test_demo_mode.py).
     ("GET", "/demo"),
     ("POST", "/demo/session"),  # public-demo guest entry; 404 outside DEMO_MODE (tests/test_demo_mode.py)
+    # Second sign-in step: authenticated by the short-lived signed mfa_challenge token in the
+    # body (issued only after the password was accepted), rate limited and counted toward
+    # the account lockout (tests/test_mfa.py).
+    ("POST", "/auth/login/mfa"),
+    # The same second step with a passkey: the same challenge token, plus a single-use WebAuthn
+    # challenge; a rejected answer counts toward the lockout too (tests/test_passkeys.py).
+    ("POST", "/auth/login/passkey/options"), ("POST", "/auth/login/passkey"),
 }
 # Reviewed: device-facing routes authenticate with X-Device-Id / X-Device-Api-Key (require_device_auth), never a user JWT.
 DEVICE_OPS = {("POST", "/edge/sync/batch"), ("POST", "/edge/sync/health"), ("POST", "/edge/presence/heartbeat")}
 # Reviewed: mutating operations a viewer may legitimately perform on their own account/session.
 VIEWER_MUTATIONS_OK = {("POST", "/auth/logout"), ("POST", "/auth/change-password"), ("POST", "/auth/revoke-sessions"),
+                      # the caller's own two-factor authentication (password and/or code re-checked; tests/test_mfa.py)
+                      ("POST", "/auth/mfa/setup"), ("POST", "/auth/mfa/enable"), ("POST", "/auth/mfa/disable"),
+                      ("POST", "/auth/mfa/recovery-codes"),
+                      # the caller's own passkeys (password re-checked to add or remove one; tests/test_passkeys.py)
+                      ("POST", "/auth/passkeys/options"), ("POST", "/auth/passkeys"),
+                      ("PATCH", "/auth/passkeys/{passkey_id}"), ("POST", "/auth/passkeys/{passkey_id}/remove"),
                       # a conversation is the caller's own private chat workspace, created under the copilot READ permission (retrieval is authorization-filtered)
-                      ("POST", "/copilot/conversations")}
+                      ("POST", "/copilot/conversations"),
+                      # the caller's own notifications and private watchlists (event:read, which viewers hold; tests/test_watchlists.py)
+                      ("POST", "/notifications/read-all"), ("POST", "/notifications/{notification_id}/read"),
+                      ("POST", "/watchlists"), ("PUT", "/watchlists/{watchlist_id}"), ("DELETE", "/watchlists/{watchlist_id}"),
+                      # the caller's own notification settings (tests/test_notification_preferences.py)
+                      ("PUT", "/notifications/preferences"),
+                      # following a case the caller can already open: personal, changes nothing others see
+                      # beyond a follower count (tests/test_collaboration_notices.py)
+                      ("PUT", "/investigations/{investigation_id}/follow"), ("DELETE", "/investigations/{investigation_id}/follow"),
+                      # the caller's own saved list filters: private, never listed for anyone else (tests/test_saved_views.py)
+                      ("POST", "/saved-views"), ("DELETE", "/saved-views/{view_id}")}
 # Operations excluded from the generic sweep because a dummy call has side effects outside the DB (none today).
 SKIP: set[tuple[str, str]] = set()
 

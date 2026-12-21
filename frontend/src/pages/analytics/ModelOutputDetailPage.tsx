@@ -72,9 +72,9 @@ export function ModelOutputDetailPage() {
             {linkedRecords.map((r) => {
               const to = recordLink(r.type, r.id)
               return (
-                <li key={`${r.type}-${r.id}`} className="flex gap-2">
+                <li key={`${r.type}-${r.id}`} className="flex min-h-6 items-center gap-2">
                   <span className="w-28 shrink-0 text-xs uppercase text-slate-500">{r.type.replace(/_/g, ' ')}</span>
-                  {to ? <Link to={to} className="font-mono text-xs text-accent-400 hover:underline">{r.id}</Link> : <span className="font-mono text-xs text-slate-400">{r.id}</span>}
+                  {to ? <Link to={to} className="inline-flex min-h-6 items-center break-all font-mono text-xs text-accent-400 hover:underline">{r.id}</Link> : <span className="font-mono text-xs text-slate-400">{r.id}</span>}
                 </li>
               )
             })}
@@ -88,7 +88,7 @@ export function ModelOutputDetailPage() {
 
       <Card>
         <h2 className="mb-2 text-sm font-semibold text-slate-200">Recorded features</h2>
-        <pre className="overflow-x-auto rounded-md bg-navy-950 p-2 text-xs text-slate-400">{JSON.stringify(output.features, null, 2)}</pre>
+        <pre tabIndex={0} className="overflow-x-auto rounded-md bg-navy-950 p-2 text-xs text-slate-400">{JSON.stringify(output.features, null, 2)}</pre>
       </Card>
     </div>
   )

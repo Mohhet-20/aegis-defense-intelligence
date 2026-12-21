@@ -105,7 +105,7 @@ export function CompareTab({ scenario }: { scenario: Scenario }) {
                 </div>
                 <h4 className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Metric comparison</h4>
                 {a.metrics.length === 0 ? <p className="text-xs text-slate-500">No metrics are comparable.</p> : (
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-accent-400" tabIndex={0} role="region" aria-label="Scrollable table">
                     <table className="w-full text-left text-sm"><caption className="sr-only">Metric comparison between baseline and alternative</caption>
                       <thead><tr className="text-xs uppercase text-slate-500"><th scope="col" className="py-1 pr-3">Metric</th><th scope="col" className="pr-3">Unit</th><th scope="col" className="pr-3">Baseline</th><th scope="col" className="pr-3">Alternative</th><th scope="col" className="pr-3">Abs. diff</th><th scope="col" className="pr-3">Rel. diff</th><th scope="col">Note</th></tr></thead>
                       <tbody>

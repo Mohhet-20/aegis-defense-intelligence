@@ -10,6 +10,10 @@ import { LoginPage } from './pages/LoginPage'
 import { DashboardPage } from './pages/DashboardPage'
 
 // Pages are code-split: each loads on first visit (Login and Overview stay in the main bundle).
+const MfaEnrolmentGate = lazy(() => import('./components/account/MfaEnrolmentGate').then((m) => ({ default: m.MfaEnrolmentGate })))
+const WatchlistsPage = lazy(() => import('./pages/WatchlistsPage').then((m) => ({ default: m.WatchlistsPage })))
+const WatchlistDetailPage = lazy(() => import('./pages/WatchlistDetailPage').then((m) => ({ default: m.WatchlistDetailPage })))
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage').then((m) => ({ default: m.NotificationsPage })))
 const EventsPage = lazy(() => import('./pages/EventsPage').then((m) => ({ default: m.EventsPage })))
 const EventDetailPage = lazy(() => import('./pages/EventDetailPage').then((m) => ({ default: m.EventDetailPage })))
 const SourcesPage = lazy(() => import('./pages/SourcesPage').then((m) => ({ default: m.SourcesPage })))
@@ -22,6 +26,20 @@ const CrossSourceComparisonPage = lazy(() => import('./pages/CrossSourceComparis
 const InvestigationsPage = lazy(() => import('./pages/InvestigationsPage').then((m) => ({ default: m.InvestigationsPage })))
 const CopilotPage = lazy(() => import('./pages/CopilotPage').then((m) => ({ default: m.CopilotPage })))
 const ScenariosPage = lazy(() => import('./pages/ScenariosPage').then((m) => ({ default: m.ScenariosPage })))
+const StaleCasesPage = lazy(() => import('./pages/StaleCasesPage').then((m) => ({ default: m.StaleCasesPage })))
+const WorkloadPage = lazy(() => import('./pages/WorkloadPage').then((m) => ({ default: m.WorkloadPage })))
+const WarningsPage = lazy(() => import('./pages/WarningsPage').then((m) => ({ default: m.WarningsPage })))
+const WarningProblemPage = lazy(() => import('./pages/WarningProblemPage').then((m) => ({ default: m.WarningProblemPage })))
+const RequirementsPage = lazy(() => import('./pages/RequirementsPage').then((m) => ({ default: m.RequirementsPage })))
+const IntelSourcesPage = lazy(() => import('./pages/IntelSourcesPage').then((m) => ({ default: m.IntelSourcesPage })))
+const IntelSourcePage = lazy(() => import('./pages/IntelSourcePage').then((m) => ({ default: m.IntelSourcePage })))
+const ActorsPage = lazy(() => import('./pages/ActorsPage').then((m) => ({ default: m.ActorsPage })))
+const ProductsPage = lazy(() => import('./pages/ProductsPage').then((m) => ({ default: m.ProductsPage })))
+const ProductPage = lazy(() => import('./pages/ProductPage').then((m) => ({ default: m.ProductPage })))
+const CalibrationPage = lazy(() => import('./pages/CalibrationPage').then((m) => ({ default: m.CalibrationPage })))
+const CollectionPage = lazy(() => import('./pages/CollectionPage').then((m) => ({ default: m.CollectionPage })))
+const CompareInvestigationsPage = lazy(() => import('./pages/CompareInvestigationsPage').then((m) => ({ default: m.CompareInvestigationsPage })))
+const CalendarPage = lazy(() => import('./pages/CalendarPage').then((m) => ({ default: m.CalendarPage })))
 const AccessAdminPage = lazy(() => import('./pages/AccessAdminPage').then((m) => ({ default: m.AccessAdminPage })))
 const ExecutiveOverviewPage = lazy(() => import('./pages/reporting/ExecutiveOverviewPage').then((m) => ({ default: m.ExecutiveOverviewPage })))
 const AnalystWorkspacePage = lazy(() => import('./pages/reporting/AnalystWorkspacePage').then((m) => ({ default: m.AnalystWorkspacePage })))
@@ -33,8 +51,10 @@ const ExperimentWorkspacePage = lazy(() => import('./pages/mlops/ExperimentWorks
 const MonitoringDashboardPage = lazy(() => import('./pages/mlops/MonitoringDashboardPage').then((m) => ({ default: m.MonitoringDashboardPage })))
 const ReviewQueuePage = lazy(() => import('./pages/mlops/ReviewQueuePage').then((m) => ({ default: m.ReviewQueuePage })))
 const LifecyclePage = lazy(() => import('./pages/LifecyclePage').then((m) => ({ default: m.LifecyclePage })))
+const AccountPage = lazy(() => import('./pages/AccountPage').then((m) => ({ default: m.AccountPage })))
 const SecurityConfigPage = lazy(() => import('./pages/SecurityConfigPage').then((m) => ({ default: m.SecurityConfigPage })))
 const ScenarioDetailPage = lazy(() => import('./pages/ScenarioDetailPage').then((m) => ({ default: m.ScenarioDetailPage })))
+const MyWorkPage = lazy(() => import('./pages/MyWorkPage').then((m) => ({ default: m.MyWorkPage })))
 const InvestigationDetailPage = lazy(() => import('./pages/InvestigationDetailPage').then((m) => ({ default: m.InvestigationDetailPage })))
 const IngestionJobsPage = lazy(() => import('./pages/IngestionJobsPage').then((m) => ({ default: m.IngestionJobsPage })))
 const JobDetailPage = lazy(() => import('./pages/JobDetailPage').then((m) => ({ default: m.JobDetailPage })))
@@ -97,6 +117,13 @@ function ProtectedLayout({ children }: { children: ReactNode }) {
     )
   }
   if (!user) return <Navigate to="/login" replace />
+  if (user.mfa_enrolment_required) {
+    return (
+      <Suspense fallback={<Spinner />}>
+        <MfaEnrolmentGate />
+      </Suspense>
+    )
+  }
   return (
     <AppShell>
       <ErrorBoundary resetKey={location.pathname}>
@@ -115,6 +142,9 @@ export default function App() {
           <Route path="/" element={<ProtectedLayout><DashboardPage /></ProtectedLayout>} />
           <Route path="/events" element={<ProtectedLayout><EventsPage /></ProtectedLayout>} />
           <Route path="/events/:eventId" element={<ProtectedLayout><EventDetailPage /></ProtectedLayout>} />
+          <Route path="/watchlists" element={<ProtectedLayout><WatchlistsPage /></ProtectedLayout>} />
+          <Route path="/watchlists/:watchlistId" element={<ProtectedLayout><WatchlistDetailPage /></ProtectedLayout>} />
+          <Route path="/notifications" element={<ProtectedLayout><NotificationsPage /></ProtectedLayout>} />
           <Route path="/sources" element={<ProtectedLayout><SourcesPage /></ProtectedLayout>} />
           <Route path="/assets" element={<ProtectedLayout><AssetsPage /></ProtectedLayout>} />
           <Route path="/sensors" element={<ProtectedLayout><SensorsPage /></ProtectedLayout>} />
@@ -134,10 +164,26 @@ export default function App() {
           <Route path="/mlops/review" element={<ProtectedLayout><ReviewQueuePage /></ProtectedLayout>} />
           <Route path="/admin/access" element={<ProtectedLayout><AdminOnly><AccessAdminPage /></AdminOnly></ProtectedLayout>} />
           <Route path="/admin/lifecycle" element={<ProtectedLayout><AdminOnly><LifecyclePage /></AdminOnly></ProtectedLayout>} />
+          <Route path="/account" element={<ProtectedLayout><AccountPage /></ProtectedLayout>} />
           <Route path="/admin/security" element={<ProtectedLayout><AdminOnly><SecurityConfigPage /></AdminOnly></ProtectedLayout>} />
           <Route path="/scenarios" element={<ProtectedLayout><ScenariosPage /></ProtectedLayout>} />
           <Route path="/scenarios/:scenarioId" element={<ProtectedLayout><ScenarioDetailPage /></ProtectedLayout>} />
           <Route path="/investigations" element={<ProtectedLayout><InvestigationsPage /></ProtectedLayout>} />
+          <Route path="/my-work" element={<ProtectedLayout><MyWorkPage /></ProtectedLayout>} />
+          <Route path="/calendar" element={<ProtectedLayout><CalendarPage /></ProtectedLayout>} />
+          <Route path="/stale" element={<ProtectedLayout><StaleCasesPage /></ProtectedLayout>} />
+          <Route path="/workload" element={<ProtectedLayout><WorkloadPage /></ProtectedLayout>} />
+          <Route path="/warnings" element={<ProtectedLayout><WarningsPage /></ProtectedLayout>} />
+          <Route path="/warnings/:problemId" element={<ProtectedLayout><WarningProblemPage /></ProtectedLayout>} />
+          <Route path="/requirements" element={<ProtectedLayout><RequirementsPage /></ProtectedLayout>} />
+          <Route path="/collection" element={<ProtectedLayout><CollectionPage /></ProtectedLayout>} />
+          <Route path="/calibration" element={<ProtectedLayout><CalibrationPage /></ProtectedLayout>} />
+          <Route path="/intel-sources" element={<ProtectedLayout><IntelSourcesPage /></ProtectedLayout>} />
+          <Route path="/intel-sources/:sourceId" element={<ProtectedLayout><IntelSourcePage /></ProtectedLayout>} />
+          <Route path="/actors" element={<ProtectedLayout><ActorsPage /></ProtectedLayout>} />
+          <Route path="/products" element={<ProtectedLayout><ProductsPage /></ProtectedLayout>} />
+          <Route path="/products/:productId" element={<ProtectedLayout><ProductPage /></ProtectedLayout>} />
+          <Route path="/investigations/compare" element={<ProtectedLayout><CompareInvestigationsPage /></ProtectedLayout>} />
           <Route path="/investigations/:investigationId" element={<ProtectedLayout><InvestigationDetailPage /></ProtectedLayout>} />
           <Route path="/ingestion" element={<ProtectedLayout><IngestionJobsPage /></ProtectedLayout>} />
           <Route path="/ingestion/:jobId" element={<ProtectedLayout><JobDetailPage /></ProtectedLayout>} />

@@ -18,6 +18,7 @@ from app.core.security import AuthenticatedUser, Role
 from app.models.investigation import INVESTIGATION_TRANSITIONS, Investigation
 from app.models.investigation_workspace import (
     MEMBER_ROLES,
+    InvestigationFollower,
     InvestigationMember,
     InvestigationStatusHistory,
 )
@@ -31,6 +32,7 @@ SORT_COLUMNS = {
     "title": Investigation.title,
     "priority": Investigation.priority,
     "status": Investigation.status,
+    "due_date": Investigation.due_date,
 }
 
 
@@ -110,8 +112,13 @@ def list_investigations_query(
     include_archived: bool = False,
     sort_by: str = "created_at",
     sort_dir: str = "desc",
+    follower_user_id: Optional[str] = None,
 ):
     stmt = select(Investigation).where(Investigation.organization_id == organization_id)
+    if follower_user_id:
+        # Only ever the caller's own id (the route takes a boolean), so nobody can list another person's follows.
+        stmt = stmt.where(Investigation.id.in_(
+            select(InvestigationFollower.investigation_id).where(InvestigationFollower.user_id == follower_user_id)))
     if status:
         stmt = stmt.where(Investigation.status == status)
     elif not include_archived:
@@ -143,7 +150,10 @@ def list_investigations_query(
             )
         )
     col = SORT_COLUMNS.get(sort_by, Investigation.created_at)
-    stmt = stmt.order_by(col.asc() if sort_dir == "asc" else col.desc(), Investigation.id.asc())
+    order = [col.asc() if sort_dir == "asc" else col.desc(), Investigation.id.asc()]
+    if sort_by == "due_date":
+        order.insert(0, Investigation.due_date.is_(None))  # cases without a due date last, in either direction
+    stmt = stmt.order_by(*order)
     return stmt
 
 
@@ -164,6 +174,9 @@ def transition(
         raise conflict(f"Transition '{from_status}' -> '{to_status}' is not allowed (allowed from '{from_status}': {list(allowed) or 'none'})")
     now = datetime.now(timezone.utc)
     if to_status == "closed":
+        from app.services import case_policy_service  # local: the policy module imports models only
+
+        case_policy_service.assert_can_close(db, investigation)
         reason = (reason or investigation.resolution_notes or "").strip()
         if not reason:
             raise invalid("Closing an investigation requires a closure reason")
@@ -221,6 +234,8 @@ def update_investigation(
         value = fields.get(key)
         if value is not None:
             setattr(investigation, key, value)
+    if "due_date" in fields:  # present and null clears it
+        investigation.due_date = fields["due_date"]
     db.add(investigation)
     if status is not None and status != investigation.status:
         transition(

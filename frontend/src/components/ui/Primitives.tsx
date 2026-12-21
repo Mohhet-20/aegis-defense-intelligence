@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
@@ -10,7 +10,7 @@ export function Card({ children, className = '' }: { children: ReactNode; classN
 
 export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-6 flex items-start justify-between gap-4">
+    <div className="mb-6 flex flex-col items-start gap-3 sm:flex-row sm:justify-between sm:gap-4">
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-slate-100">{title}</h1>
         {description && <p className="mt-1 text-sm text-slate-400">{description}</p>}
@@ -43,9 +43,9 @@ const STATUS_STYLES: Record<string, string> = {
   inactive: 'bg-slate-500/15 text-slate-400 border-slate-500/30',
   not_reviewed: 'bg-status-warning/15 text-status-warning border-status-warning/30',
   completed_with_errors: 'bg-status-serious/15 text-status-serious border-status-serious/30',
-  failed: 'bg-status-critical/15 text-status-critical border-status-critical/30',
-  error: 'bg-status-critical/15 text-status-critical border-status-critical/30',
-  fault: 'bg-status-critical/15 text-status-critical border-status-critical/30',
+  failed: 'bg-status-critical/15 text-red-400 border-status-critical/30',
+  error: 'bg-status-critical/15 text-red-400 border-status-critical/30',
+  fault: 'bg-status-critical/15 text-red-400 border-status-critical/30',
   closed: 'bg-slate-500/15 text-slate-400 border-slate-500/30',
   dismissed: 'bg-slate-500/15 text-slate-400 border-slate-500/30',
   overridden: 'bg-status-serious/15 text-status-serious border-status-serious/30',
@@ -53,14 +53,14 @@ const STATUS_STYLES: Record<string, string> = {
   online: 'bg-status-good/15 text-status-good border-status-good/30',
   offline: 'bg-status-warning/15 text-status-warning border-status-warning/30',
   suspended: 'bg-status-warning/15 text-status-warning border-status-warning/30',
-  revoked: 'bg-status-critical/15 text-status-critical border-status-critical/30',
+  revoked: 'bg-status-critical/15 text-red-400 border-status-critical/30',
   queued: 'bg-status-warning/15 text-status-warning border-status-warning/30',
   syncing: 'bg-accent-500/15 text-accent-400 border-accent-500/30',
   synced: 'bg-status-good/15 text-status-good border-status-good/30',
   retryable_failure: 'bg-status-serious/15 text-status-serious border-status-serious/30',
-  permanent_failure: 'bg-status-critical/15 text-status-critical border-status-critical/30',
+  permanent_failure: 'bg-status-critical/15 text-red-400 border-status-critical/30',
   conflict: 'bg-status-serious/15 text-status-serious border-status-serious/30',
-  quarantined: 'bg-status-critical/15 text-status-critical border-status-critical/30',
+  quarantined: 'bg-status-critical/15 text-red-400 border-status-critical/30',
   cancelled: 'bg-slate-500/15 text-slate-400 border-slate-500/30',
   unresolved: 'bg-status-warning/15 text-status-warning border-status-warning/30',
   resolved: 'bg-status-good/15 text-status-good border-status-good/30',
@@ -73,7 +73,7 @@ const STATUS_STYLES: Record<string, string> = {
   info: 'bg-accent-500/15 text-accent-400 border-accent-500/30',
   warning: 'bg-status-warning/15 text-status-warning border-status-warning/30',
   serious: 'bg-status-serious/15 text-status-serious border-status-serious/30',
-  critical: 'bg-status-critical/15 text-status-critical border-status-critical/30',
+  critical: 'bg-status-critical/15 text-red-400 border-status-critical/30',
 }
 
 export function StatusPill({ status }: { status: string }) {
@@ -116,23 +116,27 @@ export function Button({
   variant = 'primary',
   type = 'button',
   disabled,
+  'aria-label': ariaLabel,
 }: {
   children: ReactNode
   onClick?: () => void
   variant?: 'primary' | 'secondary' | 'danger'
   type?: 'button' | 'submit'
   disabled?: boolean
+  /** For repeated buttons ("Edit" in a list): name the thing; keep the visible text as its start. */
+  'aria-label'?: string
 }) {
   const styles: Record<string, string> = {
-    primary: 'bg-accent-500 text-white hover:bg-accent-400 disabled:opacity-50',
+    primary: 'bg-accent-600 text-white hover:bg-accent-700 disabled:opacity-50',
     secondary: 'bg-charcoal-700 text-slate-200 hover:bg-charcoal-600 border border-charcoal-600 disabled:opacity-50',
-    danger: 'bg-status-critical/90 text-white hover:bg-status-critical disabled:opacity-50',
+    danger: 'bg-red-600 text-white hover:bg-red-700 disabled:opacity-50',
   }
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
+      aria-label={ariaLabel}
       className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed ${styles[variant]}`}
     >
       {children}
@@ -182,13 +186,14 @@ export function Tabs({
   onChange: (key: string) => void
 }) {
   return (
-    <div className="mb-4 flex gap-1 border-b border-charcoal-700/60">
+    <div className="mb-4 flex gap-1 overflow-x-auto border-b border-charcoal-700/60">
       {tabs.map((t) => (
         <button
           key={t.key}
           type="button"
           onClick={() => onChange(t.key)}
-          className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
+          aria-current={active === t.key ? 'true' : undefined}
+          className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
             active === t.key ? 'border-accent-500 text-accent-400' : 'border-transparent text-slate-500 hover:text-slate-300'
           }`}
         >
@@ -199,19 +204,69 @@ export function Tabs({
   )
 }
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+// A modal dialog (WAI-ARIA dialog pattern): labelled by its title, focus moves
+// inside on open and returns to the opener on close, Tab stays inside, and
+// Escape closes it when the caller allows closing.
 export function Modal({ title, children, onClose }: { title: string; children: ReactNode; onClose?: () => void }) {
+  const titleId = useId()
+  const panel = useRef<HTMLDivElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const closeRef = useRef(onClose)
+  useEffect(() => {
+    closeRef.current = onClose
+  })
+
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null
+    const el = panel.current
+    // Prefer the first control of the content (usually a form field) over the close button.
+    const first = body.current?.querySelector<HTMLElement>(FOCUSABLE) ?? el?.querySelector<HTMLElement>(FOCUSABLE)
+    ;(first ?? el)?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && closeRef.current) {
+        e.stopPropagation()
+        closeRef.current()
+      } else if (e.key === 'Tab' && el) {
+        const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE))
+        if (items.length === 0) return e.preventDefault()
+        const [head, tail] = [items[0], items[items.length - 1]]
+        if (e.shiftKey && document.activeElement === head) {
+          e.preventDefault()
+          tail.focus()
+        } else if (!e.shiftKey && document.activeElement === tail) {
+          e.preventDefault()
+          head.focus()
+        }
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      opener?.focus?.()
+    }
+  }, [])
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 py-8">
-      <div className="max-h-full w-full max-w-lg overflow-y-auto rounded-lg border border-charcoal-600 bg-charcoal-800 p-5 shadow-xl">
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="max-h-full w-full max-w-lg overflow-y-auto rounded-lg border border-charcoal-600 bg-charcoal-800 p-5 shadow-xl focus:outline-hidden"
+      >
         <div className="mb-4 flex items-center justify-between gap-4">
-          <h2 className="text-sm font-semibold text-slate-100">{title}</h2>
+          <h2 id={titleId} className="text-sm font-semibold text-slate-100">{title}</h2>
           {onClose && (
-            <button type="button" onClick={onClose} aria-label="Close" className="text-slate-500 hover:text-slate-300">
+            <button type="button" onClick={onClose} aria-label="Close" className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-charcoal-700 hover:text-slate-200">
               ✕
             </button>
           )}
         </div>
-        {children}
+        <div ref={body}>{children}</div>
       </div>
     </div>
   )
@@ -239,7 +294,7 @@ export function OneTimeSecretField({ value }: { value: string }) {
         Shown once -- save it now. It cannot be retrieved again.
       </div>
       <div className="flex items-center gap-2">
-        <code className="flex-1 overflow-x-auto rounded-md bg-charcoal-900 px-2 py-1.5 text-xs text-slate-200">{value}</code>
+        <code tabIndex={0} className="flex-1 overflow-x-auto rounded-md bg-charcoal-900 px-2 py-1.5 text-xs text-slate-200">{value}</code>
         <Button variant="secondary" onClick={handleCopy}>
           {copied ? 'Copied' : 'Copy'}
         </Button>

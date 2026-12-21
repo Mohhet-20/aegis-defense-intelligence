@@ -17,13 +17,13 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
 }
 
 const QUALITY_STATUS_COLOR: Record<string, string> = {
-  valid: '#34d399',
-  valid_with_warnings: '#fbbf24',
-  invalid: '#f87171',
-  stale: '#fbbf24',
-  duplicate: '#94a3b8',
-  incomplete: '#f87171',
-  out_of_range: '#fb923c',
+  valid: 'var(--mark-emerald)',
+  valid_with_warnings: 'var(--mark-amber)',
+  invalid: 'var(--mark-red)',
+  stale: 'var(--mark-amber)',
+  duplicate: 'var(--mark-slate)',
+  incomplete: 'var(--mark-red)',
+  out_of_range: 'var(--mark-orange)',
 }
 
 // Hand-rolled SVG time-series chart -- no charting library is installed
@@ -55,19 +55,19 @@ function TimeSeriesChart({ series }: { series: TimeSeriesResponse }) {
   return (
     <div>
       <svg width="100%" height={viewH} viewBox={`0 0 ${viewW} ${viewH}`} className="rounded-md bg-charcoal-900">
-        <line x1={padding} y1={viewH - padding} x2={viewW - padding} y2={viewH - padding} stroke="#334155" strokeWidth={1} />
-        <line x1={padding} y1={padding} x2={padding} y2={viewH - padding} stroke="#334155" strokeWidth={1} />
-        <path d={pathD} fill="none" stroke="#38bdf8" strokeWidth={1.5} />
+        <line x1={padding} y1={viewH - padding} x2={viewW - padding} y2={viewH - padding} className="stroke-slate-600" strokeWidth={1} />
+        <line x1={padding} y1={padding} x2={padding} y2={viewH - padding} className="stroke-slate-600" strokeWidth={1} />
+        <path d={pathD} fill="none" style={{ stroke: 'var(--mark-sky)' }} strokeWidth={1.5} />
         {svgPoints.map((sp, i) => (
-          <circle key={i} cx={sp.x} cy={sp.y} r={3} fill={QUALITY_STATUS_COLOR[sp.p.validation_status] ?? '#38bdf8'}>
+          <circle key={i} cx={sp.x} cy={sp.y} r={3} style={{ fill: QUALITY_STATUS_COLOR[sp.p.validation_status] ?? 'var(--mark-sky)' }}>
             <title>
               {new Date(sp.p.observed_at).toLocaleString()}: {sp.p.value}{sp.p.unit ? ` ${sp.p.unit}` : ''} ({sp.p.validation_status}
               {sp.p.quality_flags.length > 0 ? `, flags: ${sp.p.quality_flags.join(', ')}` : ''})
             </title>
           </circle>
         ))}
-        <text x={padding} y={16} fill="#64748b" fontSize={11}>{maxV.toFixed(2)}</text>
-        <text x={padding} y={viewH - padding - 4} fill="#64748b" fontSize={11}>{minV.toFixed(2)}</text>
+        <text x={padding} y={16} className="fill-slate-500" fontSize={11}>{maxV.toFixed(2)}</text>
+        <text x={padding} y={viewH - padding - 4} className="fill-slate-500" fontSize={11}>{minV.toFixed(2)}</text>
       </svg>
       <div className="mt-2 flex flex-wrap gap-3 text-xs text-slate-500">
         {Object.entries(QUALITY_STATUS_COLOR).map(([status, color]) => (
@@ -257,7 +257,7 @@ export function SensorDetailPage() {
           <div className="mb-2 flex items-center justify-between gap-3">
             <h2 className="text-sm font-semibold text-slate-200">Time-series explorer</h2>
             {sensor.measurement_types.length > 0 && (
-              <select className={inputClass + ' max-w-xs'} value={measurementType ?? ''} onChange={(e) => setMeasurementType(e.target.value)}>
+              <select aria-label="Measurement type" className={inputClass + ' max-w-xs'} value={measurementType ?? ''} onChange={(e) => setMeasurementType(e.target.value)}>
                 {sensor.measurement_types.map((t) => (
                   <option key={t} value={t}>{t}</option>
                 ))}

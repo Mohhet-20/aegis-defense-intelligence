@@ -10,7 +10,7 @@ Cross-cutting evidence that applies to every module (all in `backend/tests/`):
 
 | Module | Main routes | Workflow evidence | Status | Notes / limits |
 |---|---|---|---|---|
-| Auth, RBAC, sessions | `/auth`, `/users` | A | verified | JWT; refresh revocation tested. No MFA / SSO (not implemented). |
+| Auth, RBAC, sessions | `/auth`, `/users` | A | verified | JWT; refresh revocation tested. Opt-in TOTP two-factor sign-in with recovery codes; no SSO. |
 | Tenancy | all org-scoped routes | sweeps + integrity | verified | Foreign/missing records return 404. SQLite has no row-level security. |
 | Sources, events, observations | `/sources`, `/events`, `/observations` | B | verified | |
 | Ingestion (file) | `/ingestion` | B | verified | Synchronous; malformed file → recorded failed job (201), never "completed". |
@@ -26,7 +26,7 @@ Cross-cutting evidence that applies to every module (all in `backend/tests/`):
 | Scenarios, evaluation, model outputs | `/scenarios`, `/evaluation` | sweeps only | partially verified | Scenario data separation has dedicated tests. |
 | Copilot | `/copilot` | sweeps only | partially verified | Uses a deterministic offline retrieval path; no external LLM. |
 | Assessments / risk | `/assessments`, `/risk-assessments` | sweeps only | partially verified | |
-| Lifecycle / retention, security admin, observability, audit | `/lifecycle`, `/security`, `/observability`, `/audit` | A (audit read) + sweeps | partially verified | Audit is append-only by convention, **not tamper-proof**. |
+| Lifecycle / retention, security admin, observability, audit | `/lifecycle`, `/security`, `/observability`, `/audit` | A (audit read) + sweeps | partially verified | Audit is append-only and hash-chained: tamper-evident, **not tamper-proof**. |
 | Frontend | `frontend/src` | contract test; `tsc -b`, `eslint`, `vite build` | partially verified | No frontend unit/component test runner exists (not implemented). Browser E2E exists only pages. |
 | CI | `.github/workflows/ci.yml` | static validation only | unverified on GitHub | Never executed on GitHub Actions; each command was run locally. |
 

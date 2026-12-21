@@ -8,16 +8,19 @@ always computed on the server from the model's own output; a result is never acc
 | `coco_val2017_subset` | Real photographs from the COCO 2017 validation set with human-labelled people and vehicles | **false** | How the detector performs on a public benchmark sample |
 | `synthetic_single_rectangle_fixture` | Generated 240x240 images with one rectangle | true | Only that the inference/evaluation pipeline works end to end |
 
-## Results (measured 2026-10-18, Windows 11 CPU, 200 images `val2017-seed0-n200`)
+## Results (Windows 11 CPU, 200 images `val2017-seed0-n200`; YOLOX measured 2026-12-13, the rest 2026-10-18)
 
 | Detector | mAP@0.5 | Person AP@0.5 | Person P / R at 0.35 | Vehicle AP@0.5 | Vehicle P / R at 0.35 | ms / image |
 |---|---|---|---|---|---|---|
-| SSD-MobileNet v1 COCO | **0.461** | 0.457 | 0.665 / 0.441 | 0.466 | 0.789 / 0.413 | 14.9 |
+| YOLOX-Tiny COCO (default) | **0.671** | 0.656 | 0.809 / 0.570 | 0.686 | 0.870 / 0.550 | 113 |
+| SSD-MobileNet v1 COCO | 0.461 | 0.457 | 0.665 / 0.441 | 0.466 | 0.789 / 0.413 | 14.9 |
 | OpenCV HOG person | 0.003 | 0.005 | 0.155 / 0.024 | 0.000 | -- / 0.000 | 30.7 |
 | Mock (not a model) | 0.000 | 0.000 | -- / 0.000 | 0.000 | -- / 0.000 | 0.5 |
 
 The sample contains 379 labelled people and 109 labelled vehicles; 92 of the 200 images contain
-neither, so false positives on ordinary scenes count. "--" means undefined (no predictions), never 0.
+neither, so false positives on ordinary scenes count. Matched YOLOX boxes overlap their ground truth
+with a mean IoU of 0.83. For scale: YOLOX-Nano scored 0.546 (~50 ms) and YOLOX-S 0.742 (~420 ms) with the
+same harness; they are not shipped. "--" means undefined (no predictions), never 0.
 Reproduce with the commands below; the numbers are deterministic for a given sample and model.
 
 **What these numbers are not:** not accuracy on aerial, thermal, night or any operational imagery;
@@ -55,8 +58,9 @@ pretrained detector runs inside the platform and how it compares with the baseli
 ## Tests
 
 `tests/test_real_detection_eval.py`: matching, crowd handling and AP edge cases; evaluation on a
-generated manifest with known answers; tamper detection; API and MLOps paths. Two tests run the real
-SSD model on the real images and skip automatically where the weights or images are not installed
+generated manifest with known answers; tamper detection; API and MLOps paths; YOLOX letterboxing and
+head decoding on hand-built tensors. Four tests run the real YOLOX and SSD models (YOLOX must beat SSD
+by 0.1 mAP on 60 photos) and skip automatically where the weights or images are not installed
 (for example in CI). `tests/test_model_evaluation.py` covers the synthetic fixture.
 
 ## Not done

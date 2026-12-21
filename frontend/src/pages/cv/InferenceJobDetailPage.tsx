@@ -118,7 +118,7 @@ export function InferenceJobDetailPage() {
         </Card>
         <Card>
           <h2 className="mb-2 text-sm font-semibold text-slate-200">Run parameters</h2>
-          <pre className="overflow-x-auto rounded-md bg-charcoal-900 p-3 text-xs text-slate-400">{JSON.stringify(job.parameters, null, 2)}</pre>
+          <pre tabIndex={0} className="overflow-x-auto rounded-md bg-charcoal-900 p-3 text-xs text-slate-400">{JSON.stringify(job.parameters, null, 2)}</pre>
           <Row label="Frames processed" value={job.frames_processed} />
           <Row label="Detections created" value={job.detections_created} />
         </Card>

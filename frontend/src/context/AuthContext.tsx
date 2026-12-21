@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { api, clearTokens, getAccessToken, setAccessToken, SESSION_EXPIRED_EVENT, tryRefresh } from '../api/client'
+import { clearRecentCases } from '../components/work/recentCases'
+import { api, clearTokens, getAccessToken, MFA_ENROLMENT_EVENT, setAccessToken, SESSION_EXPIRED_EVENT, tryRefresh } from '../api/client'
+import { signWithPasskey } from '../auth/webauthn'
 import type { CurrentUser } from '../types/api'
-import { AuthContext } from './auth'
+import { AuthContext, type LoginResult } from './auth'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null>(null)
@@ -35,12 +37,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired)
   }, [])
 
-  const login = useCallback(async (usernameOrEmail: string, password: string) => {
-    const tokens = await api.auth.login(usernameOrEmail, password)
-    setAccessToken(tokens.access_token)
-    const me = await api.auth.me()
-    setUser(me)
+  useEffect(() => {
+    const onEnrolmentRequired = () => {
+      api.auth.me().then(setUser, () => undefined)
+    }
+    window.addEventListener(MFA_ENROLMENT_EVENT, onEnrolmentRequired)
+    return () => window.removeEventListener(MFA_ENROLMENT_EVENT, onEnrolmentRequired)
   }, [])
+
+  const refreshSession = useCallback(async () => {
+    if (await tryRefresh()) setUser(await api.auth.me())
+  }, [])
+
+  const finishSignIn = useCallback(async (accessToken: string) => {
+    setAccessToken(accessToken)
+    setUser(await api.auth.me())
+  }, [])
+
+  const login = useCallback(
+    async (usernameOrEmail: string, password: string): Promise<LoginResult> => {
+      const result = await api.auth.login(usernameOrEmail, password)
+      if ('mfa_required' in result) return { status: 'mfa_required', mfaToken: result.mfa_token, passkey: !!result.passkey }
+      await finishSignIn(result.access_token)
+      return { status: 'signed_in' }
+    },
+    [finishSignIn],
+  )
+
+  const completeMfa = useCallback(
+    async (mfaToken: string, code: string) => finishSignIn((await api.auth.loginMfa(mfaToken, code)).access_token),
+    [finishSignIn],
+  )
+
+  const completePasskey = useCallback(
+    async (mfaToken: string) => {
+      const { challenge_id, options } = await api.auth.loginPasskeyOptions(mfaToken)
+      const credential = await signWithPasskey(options)
+      await finishSignIn((await api.auth.loginPasskey(mfaToken, challenge_id, credential)).access_token)
+    },
+    [finishSignIn],
+  )
 
   const exploreDemo = useCallback(async () => {
     const tokens = await api.auth.demoSession()
@@ -51,9 +87,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     clearTokens()
+    clearRecentCases()
     setUser(null)
     api.auth.logout().catch(() => undefined) // best effort: clear the refresh cookie on the server
   }, [])
 
-  return <AuthContext.Provider value={{ user, loading, login, exploreDemo, logout }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ user, loading, login, completeMfa, completePasskey, exploreDemo, logout, refreshSession }}>{children}</AuthContext.Provider>
 }

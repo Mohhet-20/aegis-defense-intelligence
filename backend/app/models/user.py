@@ -38,3 +38,6 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin, OrgScopedMixin):
     # rejected, so ALL previously issued access AND refresh tokens die.
     token_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     password_changed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), nullable=True)
+    # Comma-separated notification kinds this person chose not to receive; only the kinds in
+    # notification_preferences.MUTABLE_KINDS can be muted (see that module).
+    muted_notification_kinds: Mapped[str] = mapped_column(String(300), nullable=False, default="", server_default="")

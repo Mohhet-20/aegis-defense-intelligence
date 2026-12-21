@@ -51,6 +51,6 @@ to process real intelligence, personal data or evidence without your own securit
 ## Known limitations
 
 The authoritative list, with severities, is [`docs/security/KNOWN_RISKS.md`](docs/security/KNOWN_RISKS.md).
-Most relevant: audit records are append-only in the application but not tamper-proof; rate limits
-are per process; no MFA; the detector is not validated on operational imagery; container images and
-the CI workflow have not yet been executed.
+Most relevant: audit records are hash-chained (tamper-evident) but a database administrator who
+rewrites history and every hash is detected only against an externally kept chain head; rate limits
+are per process; two-factor sign-in is TOTP only and required only for the roles an administrator chooses; the detector is not validated on operational imagery.

@@ -60,7 +60,22 @@ SSD_MOBILENET_V1_COCO = ModelAssets(
     ),
 )
 
-ALL_ASSETS = {SSD_MOBILENET_V1_COCO.key: SSD_MOBILENET_V1_COCO}
+YOLOX_TINY_COCO = ModelAssets(
+    key="yolox_tiny_coco",
+    directory="yolox_tiny_coco",
+    license="Apache-2.0 (Megvii YOLOX, official ONNX export from the YOLOX GitHub release 0.1.1rc0)",
+    provenance="YOLOX-Tiny (anchor-free YOLO, Megvii BaseDetection, 2021) trained on COCO 2017; "
+               "input 416x416, COCO AP 32.8 reported by the authors.",
+    files=(
+        AssetFile(
+            name="yolox_tiny.onnx",
+            sha256="427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7",  # pragma: allowlist secret (public SHA-256 pin)
+            source_url="https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx",
+        ),
+    ),
+)
+
+ALL_ASSETS = {a.key: a for a in (YOLOX_TINY_COCO, SSD_MOBILENET_V1_COCO)}
 
 
 def sha256_file(path: Path) -> str:

@@ -6,7 +6,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -96,8 +96,12 @@ def populated(tmp_path, png_bytes):
         media = env.client.post(f"{API}/media", headers=h, files={"file": ("m.png", content, "image/png")}).json()
         inv = env.client.post(f"{API}/investigations", headers=h, json={"title": "Case", "priority": "normal", "purpose": "t", "scope": "t"})
         assert inv.status_code == 201, inv.text
+        # Window relative to today: reports refuse windows longer than 366 days, so a fixed start date
+        # turns this fixture into a time bomb (it did, on 2026-12-02).
+        now = datetime.now(timezone.utc)
         rep = env.client.post(f"{API}/reporting/reports", headers=h, json={
-            "template_key": "platform_activity", "format": "json", "start": "2025-12-01T00:00:00Z", "end": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}).json()
+            "template_key": "platform_activity", "format": "json",
+            "start": (now - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ"), "end": now.strftime("%Y-%m-%dT%H:%M:%SZ")}).json()
         assert rep.get("status") == "completed", rep
         facts.update(media_id=media["id"], media_sha=hashlib.sha256(content).hexdigest(), report_id=rep["id"], report_sha=rep["content_sha256"],
                      inv_id=inv.json()["id"])

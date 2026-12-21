@@ -441,6 +441,12 @@ def _finalize_job(
     db.add(job)
     db.commit()
     db.refresh(job)
+    if accepted > 0:
+        # After the job is committed: matching can never roll back or fail an ingestion.
+        from app.services import watchlist_service
+
+        watchlist_service.safe_notify_for_job(db, job.organization_id, job.id)
+        db.refresh(job)
 
 
 def get_job(db: Session, organization_id: str, job_id: str) -> Optional[IngestionJob]:

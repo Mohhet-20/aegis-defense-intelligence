@@ -13,9 +13,63 @@ export interface CurrentUser {
   organization_id: string
   is_active: boolean
   last_login_at: string | null
+  /** The organization requires two-factor sign-in for this role and it is not set up yet:
+   *  the session can only reach the enrolment endpoints until it is. */
+  mfa_enrolment_required?: boolean
+  /** Sign out after this many idle minutes (SESSION_IDLE_TIMEOUT_MINUTES); 0 or absent: never. */
+  idle_timeout_minutes?: number
+}
+
+/** One of the signed-in user's sessions (GET /auth/sessions). No token material. */
+export interface AuthSession {
+  id: string
+  created_at: string
+  last_used_at: string
+  expires_at: string
+  user_agent: string | null
+  current: boolean
+}
+
+export interface TokenPair {
+  access_token: string
+  refresh_token: string | null
+  token_type: string
+}
+
+/** /auth/login when two-factor authentication is on: no tokens until a code is sent. */
+export interface MfaChallenge {
+  mfa_required: true
+  mfa_token: string
+  expires_in: number
+  /** The account has a passkey, so the sign-in page can offer it. */
+  passkey?: boolean
+}
+
+export interface MfaStatus {
+  enabled: boolean
+  pending: boolean
+  enabled_at: string | null
+  recovery_codes_remaining: number
+  passkeys: number
+}
+
+export interface Passkey {
+  id: string
+  name: string
+  created_at: string
+  last_used_at: string | null
+  /** Synced between devices by the platform (for example a phone's password manager). */
+  backed_up: boolean
+}
+
+export interface PasskeyOptions {
+  challenge_id: string
+  options: Record<string, unknown>
 }
 
 export interface User {
+  /** From the user list only: whether two-factor authentication is on. */
+  mfa_enabled?: boolean | null
   id: string
   username: string
   email: string
@@ -491,6 +545,9 @@ export interface AuditRecord {
   request_id: string | null
   context_metadata: Record<string, unknown>
   created_at: string
+  /** Position and hash in the organization's tamper-evident chain; null for records older than the chain. */
+  chain_seq?: number | null
+  record_hash?: string | null
 }
 
 export interface DashboardSummary {
@@ -502,6 +559,78 @@ export interface DashboardSummary {
   pending_risk_reviews: number
   ingestion_jobs_last_24h: number
   synthetic_data_present: boolean
+  window_days: number
+  events_by_day: { date: string; count: number }[]
+  events_by_priority: { priority: string; count: number }[]
+}
+
+/** One record found by the command palette's quick search (GET /search/quick). */
+export interface QuickFindHit {
+  type: string
+  type_label: string
+  id: string
+  title: string
+  detail: string | null
+  url: string
+  simulated: boolean
+}
+
+/** A personal saved event filter (GET/POST /watchlists). */
+export interface Watchlist {
+  id: string
+  name: string
+  keywords: string
+  priorities: string[]
+  event_types: string[]
+  source_id: string | null
+  is_active: boolean
+  match_count: number
+  last_matched_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type WatchlistInput = Pick<Watchlist, 'name' | 'keywords' | 'priorities' | 'event_types' | 'source_id' | 'is_active'>
+
+export interface WatchlistPreview {
+  days: number
+  total: number
+  events: { id: string; title: string; event_type: string; priority: string | null; observed_at: string; data_origin: string }[]
+}
+
+/** A background notice the caller can turn off (GET/PUT /notifications/preferences). */
+export interface NotificationOption { kind: string; label: string; description: string; muted: boolean }
+export interface NotificationPreferences { options: NotificationOption[] }
+
+export interface AppNotification {
+  id: string
+  kind: 'watchlist_match' | 'watchlist_digest' | string
+  title: string
+  body: string | null
+  link: string
+  watchlist_id: string | null
+  event_id: string | null
+  created_at: string
+  read_at: string | null
+}
+
+/** Organization two-factor policy (GET/PUT /organization/security-policy). */
+export interface RoleMfaCoverage {
+  role: Role
+  required: boolean
+  active_users: number
+  enrolled: number
+}
+
+/** Organization review policy (GET/PUT /organization/review-policy). */
+export interface ReviewPolicy {
+  /** When on, an assessment's author cannot publish it: someone else must. */
+  assessment_publish_requires_second_person: boolean
+}
+
+export interface SecurityPolicy {
+  mfa_required_roles: Role[]
+  coverage: RoleMfaCoverage[]
 }
 
 export interface ReadinessResponse {
@@ -601,6 +730,8 @@ export interface Assessment {
   version: number
   author_user_id: string | null
   superseded_by_assessment_id: string | null
+  /** Detail responses only: the assessment this one replaced. */
+  supersedes_assessment_id?: string | null
   created_at: string
   updated_at: string
 }

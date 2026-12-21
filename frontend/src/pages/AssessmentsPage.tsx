@@ -98,7 +98,15 @@ export function AssessmentsPage() {
             columns={[
               { header: 'Title', render: (r) => r.title },
               { header: 'Question', render: (r) => <span className="text-xs">{r.question}</span> },
-              { header: 'Status', render: (r) => <StatusPill status={r.status} /> },
+              {
+                header: 'Status',
+                render: (r) => (
+                  <span className="inline-flex flex-wrap items-center gap-1.5">
+                    <StatusPill status={r.status} />
+                    {r.superseded_by_assessment_id && <span className="text-xs text-slate-400">superseded</span>}
+                  </span>
+                ),
+              },
               { header: 'Confidence', render: (r) => (r.confidence_level ? <StatusPill status={r.confidence_level} /> : <span className="text-slate-500">not set</span>) },
               { header: 'Version', render: (r) => r.version },
             ]}

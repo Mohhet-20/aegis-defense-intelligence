@@ -91,16 +91,16 @@ export function TimelineTab({ investigationId }: { investigationId: string }) {
             </Card>
             <Card>
               <h3 className="mb-2 text-sm font-semibold text-slate-200">Entry details</h3>
-              {!selected ? <p className="text-sm text-slate-500">Select an entry to see its record and provenance details.</p> : (
+              {!selected ? <p className="text-sm text-slate-500">Select an entry to see its record and provenance details.</p> : (<>
                 <dl className="space-y-2 text-sm">
                   <div><dt className="text-xs text-slate-500">Record</dt><dd>{selected.record_type} <Mono>{selected.record_id}</Mono></dd></div>
                   <div><dt className="text-xs text-slate-500">Time ({selected.time_kind})</dt><dd>{fmtTime(selected.timestamp)}</dd></div>
                   <div><dt className="text-xs text-slate-500">Original timezone</dt><dd>{selected.original_timezone ?? 'Not retained'}</dd></div>
                   <div><dt className="text-xs text-slate-500">Source</dt><dd>{selected.source_id ? <Mono>{selected.source_id}</Mono> : 'Unknown'}</dd></div>
                   <div><dt className="text-xs text-slate-500">Details</dt><dd><pre className="overflow-auto rounded-sm bg-charcoal-900 p-2 text-xs text-slate-300">{JSON.stringify(selected.details, null, 2)}</pre></dd></div>
-                  {recordLink(selected) && <Link className="text-accent-400 hover:underline" to={recordLink(selected) as string}>Open record</Link>}
                 </dl>
-              )}
+                {recordLink(selected) && <Link className="mt-2 inline-block text-accent-400 hover:underline" to={recordLink(selected) as string}>Open record</Link>}
+              </>)}
               {selected && <Button variant="secondary" onClick={() => setSelected(null)}>Clear</Button>}
             </Card>
           </div>

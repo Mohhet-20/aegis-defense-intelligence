@@ -20,7 +20,30 @@ Authentication (`auth.login`, `auth.password_change`, `auth.sessions_revoked`), 
 | ORM | `before_update` / `before_delete` listeners raise `AuditImmutableError`. | Raw SQL, Core bulk statements, `session.execute(delete(...))`. |
 | Database (migration `a14c0de5ec01`) | SQLite / PostgreSQL triggers abort `UPDATE` and `DELETE` on `audit_records`. Verified on SQLite (`test_sqlite_trigger_blocks_raw_sql_modification_after_migration`). **The PostgreSQL trigger SQL was written but not executed in this environment.** | A DBA / table owner can `DROP TRIGGER`, `TRUNCATE`, or drop the table. Databases created with `Base.metadata.create_all()` (tests, `scripts/seed.py`) do not get the triggers. |
 
-**Therefore: privileged database administrators can modify or remove audit history, and the application cannot detect it.** The log is *append-oriented*, not tamper-proof or tamper-evident, and carries no legal certification. Hash-chaining / external write-once shipping would be needed for that (see `KNOWN_RISKS.md`).
+| Hash chain (migration `e18aud1tcha1n`, `app/services/audit_chain.py`) | Every row written since the migration is a link in its organization's chain (`__system__` for rows without one): `record_hash` = SHA-256 of the row's canonical content plus `prev_hash`, the previous link's hash. Editing, deleting, inserting, reordering or moving any chained row breaks the chain from that point; `GET /audit/integrity` and `scripts/verify_audit_chain.py` recompute it and name the first broken link. | Rewriting a row **and** recomputing every later hash and the chain head. Detected only by comparing the head with a copy kept outside the database (below). |
+
+**Therefore: a privileged database administrator can still modify or remove audit history, but no longer silently**: a partial edit is detected by the chain itself, and a full rewrite by comparing with an externally kept head. The log is *tamper-evident*, not tamper-proof, and carries no legal certification. Rows written before the chain existed are reported as `unchained_rows` and are not covered.
+
+### Verifying and anchoring the chain
+* **On demand:** *Audit Explorer → Verify integrity* (administrators), or `GET /api/v1/audit/integrity`: `intact`, `rows_checked`, `head_seq`/`head_hash`, and `first_failure` (`seq`, `reason`: `missing_row` | `broken_link` | `moved_row` | `content_changed` | `head_mismatch`, `audit_id`).
+* **Scheduled:** `python scripts/verify_audit_chain.py --json` verifies every organization's chain; exit status 1 on any break, so it can drive an alert.
+* **Anchoring:** save that JSON (or at least each `chain_key`, `head_seq`, `head_hash`) somewhere the database administrator cannot write -- a ticket, an e-mail, write-once storage -- for example daily. `scripts/verify_audit_chain.py --expect saved.json` then fails if any saved link has disappeared or has a different hash, which reveals a history rewritten in full.
+* **Concurrency:** the chain head (`audit_chain_heads`) is advanced with `UPDATE … RETURNING` in the writer's own transaction, so concurrent writers of one organization are serialised until commit and can never claim the same link (tested with 8 concurrent writers on SQLite; PostgreSQL relies on the same row lock). A rolled-back transaction rolls back its head advance too, so no gap appears.
+
+### Signed checkpoints
+
+*Audit Explorer → Integrity → Download signed checkpoint* (`POST /api/v1/audit/checkpoint`) signs the
+organization's current chain head with Ed25519 and downloads it as JSON. It is refused while the chain
+is broken, so a tampered state can't be certified. Keep the file where the database administrator
+cannot write. Later, *Verify a checkpoint* (`POST /api/v1/audit/checkpoint/verify`) confirms that
+this server signed it **and** that the link it names still has the same hash. Together these catch a
+history rewritten in full, which the chain check alone reports as intact.
+
+The signing key is derived from `AUDIT_SIGNING_KEY` (or `SECRET_KEY` when unset). Record the public key
+(`GET /api/v1/audit/checkpoint/public-key`) out of band, and check checkpoints offline with
+`python scripts/verify_audit_checkpoint.py checkpoint.json --public-key <key>`. Without
+`--public-key` the script uses the key embedded in the file, which proves only that the file is
+unaltered, not who signed it.
 
 ## Write-failure policy
 * Mutations write the audit row **in the same transaction** as the change. If the audit insert fails the exception propagates and the change is rolled back ("fail closed"). Verified for user create/update and lifecycle execute.

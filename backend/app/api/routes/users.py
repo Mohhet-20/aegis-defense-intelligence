@@ -8,10 +8,11 @@ from app.core.demo import guard_demo_account
 from app.core.security import AuthenticatedUser, Permission, require_permission
 from app.db.session import get_db
 from app.models.audit import AuditRecord
+from app.models.mfa import UserMfa
 from app.models.user import User
 from app.schemas.audit import AuditRecordResponse
 from app.schemas.auth import ResetPasswordRequest, UserCreateRequest, UserResponse, UserUpdateRequest
-from app.services import audit_service, user_service
+from app.services import account_notice_service, audit_service, user_service
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -22,7 +23,10 @@ def list_users(
     db: Session = Depends(get_db),
 ) -> list[UserResponse]:
     users = user_service.list_users(db, current_user.organization_id)
-    return [UserResponse.model_validate(u) for u in users]
+    with_mfa = set(db.scalars(
+        select(UserMfa.user_id).where(UserMfa.user_id.in_([u.id for u in users]), UserMfa.enabled_at.is_not(None))
+    ))
+    return [UserResponse.model_validate(u).model_copy(update={"mfa_enabled": u.id in with_mfa}) for u in users]
 
 
 @router.post("", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
@@ -118,6 +122,7 @@ def revoke_user_sessions(
     user = _org_user_or_404(db, current_user, user_id)
     guard_demo_account(user.username)
     user_service.revoke_sessions(db, user)
+    account_notice_service.signed_out_by_admin(db, user)
     audit_service.record(
         db, action="auth.sessions_revoked", actor_user_id=current_user.id, organization_id=current_user.organization_id,
         target_type="user", target_id=user.id, request_id=getattr(request.state, "request_id", None),
@@ -142,8 +147,34 @@ def reset_user_password(
         user_service.set_password(db, user, payload.new_password)
     except user_service.PasswordPolicyError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+    account_notice_service.password_changed(db, user, by_admin=True)
     audit_service.record(
         db, action="user.password_reset", actor_user_id=current_user.id, organization_id=current_user.organization_id,
+        target_type="user", target_id=user.id, request_id=getattr(request.state, "request_id", None),
+        context_metadata={"sessions_revoked": True},
+    )
+    db.commit()
+
+
+@router.delete("/{user_id}/mfa", status_code=status.HTTP_204_NO_CONTENT)
+def reset_user_mfa(
+    user_id: str,
+    request: Request,
+    current_user: AuthenticatedUser = Depends(require_permission(Permission.USER_MANAGE)),
+    db: Session = Depends(get_db),
+) -> None:
+    """Administrator turns off a user's two-factor authentication (lost device with no
+    recovery codes) and revokes their sessions. The user can enrol again after signing in."""
+    from app.services import mfa_service
+
+    user = _org_user_or_404(db, current_user, user_id)
+    guard_demo_account(user.username)
+    if not mfa_service.disable(db, user.id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Two-factor authentication is not on for this user")
+    user_service.revoke_sessions(db, user)
+    account_notice_service.mfa_turned_off(db, user, by_admin=True)
+    audit_service.record(
+        db, action="user.mfa_reset", actor_user_id=current_user.id, organization_id=current_user.organization_id,
         target_type="user", target_id=user.id, request_id=getattr(request.state, "request_id", None),
         context_metadata={"sessions_revoked": True},
     )

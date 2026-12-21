@@ -13,5 +13,12 @@ updates:
     directory: /
     schedule: { interval: monthly }
   - package-ecosystem: docker
-    directory: /
+    directories: [/, /backend, /frontend]
     schedule: { interval: monthly }
+    ignore:
+      # Only even-numbered (LTS) Node.js releases; odd ones are short-lived "current" lines.
+      - dependency-name: node
+        versions: ["23.x", "25.x", "27.x", "29.x"]
+      # nginx odd minors are mainline; stay on the even-numbered stable line.
+      - dependency-name: nginxinc/nginx-unprivileged
+        versions: ["1.31.x", "1.33.x", "1.35.x"]

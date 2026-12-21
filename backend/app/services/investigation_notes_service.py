@@ -25,7 +25,7 @@ from app.models.investigation_workspace import (
     InvestigationNoteRevision,
 )
 from app.models.user import User
-from app.services import audit_service
+from app.services import audit_service, collaboration_notice_service
 from app.services.investigation_service import assert_mutable
 from app.services.workspace_errors import conflict, forbidden, invalid, not_found
 
@@ -109,6 +109,11 @@ def create_note(
         target_type="investigation_note", target_id=note.id, request_id=request_id,
         context_metadata={"investigation_id": investigation.id, "note_kind": note_kind, "evidence_id": evidence_id},
     )
+    told = collaboration_notice_service.note_mentions(db, investigation, actor_user_id=actor_user_id, body=body)
+    if assignee_user_id:
+        told += collaboration_notice_service.review_question_assigned(
+            db, investigation, actor_user_id=actor_user_id, assignee_user_id=assignee_user_id, body=body)
+    collaboration_notice_service.note_added(db, investigation, actor_user_id=actor_user_id, body=body, already_told=told)
     db.flush()
     return note
 
@@ -126,6 +131,8 @@ def update_note(
     if content_edit and note.author_user_id != user.id and user.role != Role.ADMINISTRATOR:
         raise forbidden("Only the note's author (or an administrator) can edit its content")
     changed: dict = {}
+    previous_body = note.body
+    previous_assignee = note.assignee_user_id
     if body is not None:
         body = body.strip()
         if not body:
@@ -177,6 +184,12 @@ def update_note(
         target_type="investigation_note", target_id=note.id, request_id=request_id,
         context_metadata={"investigation_id": investigation.id, "new_version": note.version, "changed": sorted(changed)},
     )
+    if "body" in changed:
+        collaboration_notice_service.note_mentions(
+            db, investigation, actor_user_id=user.id, body=note.body, previous_body=previous_body)
+    if note.assignee_user_id and note.assignee_user_id != previous_assignee:
+        collaboration_notice_service.review_question_assigned(
+            db, investigation, actor_user_id=user.id, assignee_user_id=note.assignee_user_id, body=note.body)
     db.flush()
     return note
 
@@ -199,3 +212,31 @@ def list_notes(db: Session, investigation: Investigation, *, evidence_id: Option
 def list_revisions(db: Session, note: InvestigationNote) -> list[InvestigationNoteRevision]:
     return list(db.execute(select(InvestigationNoteRevision).where(InvestigationNoteRevision.note_id == note.id)
                            .order_by(InvestigationNoteRevision.version.asc())).scalars())
+
+
+MAX_PINNED = 5
+
+
+def set_pinned(db: Session, investigation: Investigation, note: InvestigationNote, *, pinned: bool, actor_user_id: str,
+               request_id: Optional[str] = None) -> InvestigationNote:
+    """Pins a note to the top of the case (at most MAX_PINNED), or unpins it. Audited; the note's
+    content and version do not change."""
+    assert_mutable(investigation)
+    if pinned == (note.pinned_at is not None):
+        return note
+    if pinned:
+        count = len(list(db.scalars(select(InvestigationNote.id).where(
+            InvestigationNote.investigation_id == investigation.id, InvestigationNote.pinned_at.is_not(None)))))
+        if count >= MAX_PINNED:
+            raise conflict(f"At most {MAX_PINNED} notes can be pinned; unpin one first.")
+        note.pinned_at = datetime.now(timezone.utc)
+        note.pinned_by_user_id = actor_user_id
+    else:
+        note.pinned_at = None
+        note.pinned_by_user_id = None
+    audit_service.record(db, action="investigation.note_pin" if pinned else "investigation.note_unpin",
+                         actor_user_id=actor_user_id, organization_id=investigation.organization_id,
+                         target_type="investigation", target_id=investigation.id, request_id=request_id,
+                         context_metadata={"note_id": note.id})
+    db.flush()
+    return note

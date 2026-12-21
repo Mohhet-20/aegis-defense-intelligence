@@ -63,7 +63,7 @@ export function ParamEditor({
 export function MetricsTable({ metrics, docs }: { metrics: Metrics; docs: MetricDoc[] }) {
   const by = new Map(docs.map((d) => [d.name, d]))
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-accent-400" tabIndex={0} role="region" aria-label="Scrollable table">
       <table className="w-full text-left text-sm">
         <caption className="sr-only">Simulated metrics</caption>
         <thead><tr className="text-xs uppercase text-slate-500"><th scope="col" className="py-1 pr-4">Metric</th><th scope="col" className="py-1 pr-4">Value</th><th scope="col" className="py-1 pr-4">Unit</th><th scope="col" className="py-1">Meaning</th></tr></thead>
@@ -82,7 +82,8 @@ export function MetricsTable({ metrics, docs }: { metrics: Metrics; docs: Metric
   )
 }
 
-const COLORS = ['#38bdf8', '#f59e0b', '#a78bfa', '#34d399']
+// Theme-aware mark colours (src/index.css --mark-*).
+const COLORS = ['var(--mark-sky)', 'var(--mark-amber-strong)', 'var(--mark-violet)', 'var(--mark-emerald)']
 
 /** Grouped bar chart (inline SVG). The parent must render the same numbers as a table. */
 export function BarChart({ title, unit, groups }: { title: string; unit: string; groups: { label: string; value: number | null }[] }) {
@@ -97,20 +98,20 @@ export function BarChart({ title, unit, groups }: { title: string; unit: string;
   return (
     <svg role="img" aria-label={`${title} (${unit}). Values are in the table below.`} viewBox={`0 0 ${W} ${H}`} className="w-full max-w-xl">
       <title>{title}</title>
-      <line x1={pad} x2={W - pad / 2} y1={y(0)} y2={y(0)} stroke="#64748b" strokeWidth="1" />
+      <line x1={pad} x2={W - pad / 2} y1={y(0)} y2={y(0)} className="stroke-slate-500" strokeWidth="1" />
       {groups.map((g, i) => {
         const x = pad + 8 + i * ((W - pad * 2) / groups.length)
-        if (g.value === null) return <text key={g.label} x={x} y={y(0) - 4} fontSize="9" fill="#94a3b8">n/a</text>
+        if (g.value === null) return <text key={g.label} x={x} y={y(0) - 4} fontSize="9" className="fill-slate-400">n/a</text>
         const top = Math.min(y(g.value), y(0)), h = Math.abs(y(g.value) - y(0))
         return (
           <g key={g.label}>
-            <rect x={x} y={top} width={bw} height={Math.max(h, 1)} fill={COLORS[i % COLORS.length]} />
-            <text x={x + bw / 2} y={top - 3} fontSize="9" textAnchor="middle" fill="#cbd5e1">{fmt(g.value, 3)}</text>
-            <text x={x + bw / 2} y={H - 8} fontSize="9" textAnchor="middle" fill="#94a3b8">{g.label.slice(0, 14)}</text>
+            <rect x={x} y={top} width={bw} height={Math.max(h, 1)} style={{ fill: COLORS[i % COLORS.length] }} />
+            <text x={x + bw / 2} y={top - 3} fontSize="9" textAnchor="middle" className="fill-slate-300">{fmt(g.value, 3)}</text>
+            <text x={x + bw / 2} y={H - 8} fontSize="9" textAnchor="middle" className="fill-slate-400">{g.label.slice(0, 14)}</text>
           </g>
         )
       })}
-      <text x={4} y={12} fontSize="9" fill="#94a3b8">{unit}</text>
+      <text x={4} y={12} fontSize="9" className="fill-slate-400">{unit}</text>
     </svg>
   )
 }
@@ -131,16 +132,16 @@ export function LineChart({ title, xLabel, yLabel, points }: { title: string; xL
   return (
     <svg role="img" aria-label={`${title}: ${yLabel} against ${xLabel}. Values are in the table below.`} viewBox={`0 0 ${W} ${H}`} className="w-full max-w-xl">
       <title>{title}</title>
-      <line x1={pl} x2={pl} y1={pt} y2={H - pb} stroke="#475569" />
-      <line x1={pl} x2={W - pr} y1={H - pb} y2={H - pb} stroke="#475569" />
-      {band && <polygon fill="#38bdf8" opacity="0.15" points={[...ok.map((p) => `${sx(p.x)},${sy(p.hi as number)}`), ...[...ok].reverse().map((p) => `${sx(p.x)},${sy(p.lo as number)}`)].join(' ')} />}
-      <polyline fill="none" stroke="#38bdf8" strokeWidth="2" points={ok.map((p) => `${sx(p.x)},${sy(p.y)}`).join(' ')} />
-      {ok.map((p) => <circle key={p.x} cx={sx(p.x)} cy={sy(p.y)} r="3" fill="#38bdf8" />)}
-      <text x={pl} y={H - 8} fontSize="9" fill="#94a3b8">{fmt(x0, 3)}</text>
-      <text x={W - pr} y={H - 8} fontSize="9" textAnchor="end" fill="#94a3b8">{fmt(x1, 3)}</text>
-      <text x={W / 2} y={H - 8} fontSize="9" textAnchor="middle" fill="#94a3b8">{xLabel}</text>
-      <text x={pl - 4} y={sy(y1) + 3} fontSize="9" textAnchor="end" fill="#94a3b8">{fmt(y1, 3)}</text>
-      <text x={pl - 4} y={sy(y0) + 3} fontSize="9" textAnchor="end" fill="#94a3b8">{fmt(y0, 3)}</text>
+      <line x1={pl} x2={pl} y1={pt} y2={H - pb} className="stroke-slate-600" />
+      <line x1={pl} x2={W - pr} y1={H - pb} y2={H - pb} className="stroke-slate-600" />
+      {band && <polygon style={{ fill: 'var(--mark-sky)' }} opacity="0.15" points={[...ok.map((p) => `${sx(p.x)},${sy(p.hi as number)}`), ...[...ok].reverse().map((p) => `${sx(p.x)},${sy(p.lo as number)}`)].join(' ')} />}
+      <polyline fill="none" style={{ stroke: 'var(--mark-sky)' }} strokeWidth="2" points={ok.map((p) => `${sx(p.x)},${sy(p.y)}`).join(' ')} />
+      {ok.map((p) => <circle key={p.x} cx={sx(p.x)} cy={sy(p.y)} r="3" style={{ fill: 'var(--mark-sky)' }} />)}
+      <text x={pl} y={H - 8} fontSize="9" className="fill-slate-400">{fmt(x0, 3)}</text>
+      <text x={W - pr} y={H - 8} fontSize="9" textAnchor="end" className="fill-slate-400">{fmt(x1, 3)}</text>
+      <text x={W / 2} y={H - 8} fontSize="9" textAnchor="middle" className="fill-slate-400">{xLabel}</text>
+      <text x={pl - 4} y={sy(y1) + 3} fontSize="9" textAnchor="end" className="fill-slate-400">{fmt(y1, 3)}</text>
+      <text x={pl - 4} y={sy(y0) + 3} fontSize="9" textAnchor="end" className="fill-slate-400">{fmt(y0, 3)}</text>
     </svg>
   )
 }

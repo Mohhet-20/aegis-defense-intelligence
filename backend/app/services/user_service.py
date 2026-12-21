@@ -116,7 +116,13 @@ def authenticate(db: Session, identifier: str, password: str) -> tuple[Optional[
     # account is disabled (no unauthenticated account-state oracle).
     if not user.is_active:
         return None, "Account is disabled"
-    record_login_success(db, user)
+    from app.services import mfa_service  # local import: mfa_service imports User
+
+    # With two-factor authentication on, the sign-in is not complete yet: the failure
+    # counter is only reset once the code is accepted (POST /auth/login/mfa). Resetting
+    # it here would let someone who knows the password guess codes without ever locking.
+    if not mfa_service.is_enabled(db, user.id):
+        record_login_success(db, user)
     return user, None
 
 
@@ -147,9 +153,17 @@ def check_access_change(
             raise AccessChangeError("Cannot demote or disable the last active administrator of the organization")
 
 
+def _bump_token_version(db: Session, user: User, reason: str) -> None:
+    """Every access/refresh token issued so far fails the `tv` check; sessions are marked revoked to match."""
+    from app.services import auth_session_service  # local import keeps module load order simple
+
+    user.token_version = (user.token_version or 0) + 1
+    auth_session_service.revoke_all(db, user.id, reason)
+
+
 def revoke_sessions(db: Session, user: User) -> None:
     """Invalidates every access/refresh token issued so far (flush only)."""
-    user.token_version = (user.token_version or 0) + 1
+    _bump_token_version(db, user, "all_sessions_revoked")
     db.add(user)
     db.flush()
 
@@ -164,7 +178,7 @@ def update_user(db: Session, user: User, *, display_name: Optional[str] = None, 
     if is_active is not None:
         user.is_active = is_active
     if revoke:
-        user.token_version = (user.token_version or 0) + 1
+        _bump_token_version(db, user, "access_changed")
     db.add(user)
     db.flush()  # committed by the route together with its audit row
     return user
@@ -180,7 +194,7 @@ def set_password(db: Session, user: User, new_password: str) -> None:
     user.password_changed_at = datetime.now(timezone.utc)
     user.failed_login_attempts = 0
     user.locked_until = None
-    user.token_version = (user.token_version or 0) + 1
+    _bump_token_version(db, user, "password_changed")
     db.add(user)
     db.flush()
 

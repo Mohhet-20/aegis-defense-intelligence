@@ -27,7 +27,7 @@ function citeNumber(a: Answer, id: string): number {
 
 function CitationStatus({ c }: { c: Citation }) {
   const tone: Record<string, string> = {
-    verified: 'text-status-success', source_changed: 'text-status-warning', unavailable: 'text-status-critical',
+    verified: 'text-status-good', source_changed: 'text-status-warning', unavailable: 'text-status-critical',
     access_revoked: 'text-status-critical', unverified: 'text-status-warning',
   }
   return <span className={`text-xs ${tone[c.status] ?? 'text-slate-400'}`}>{c.status.replace(/_/g, ' ')}</span>

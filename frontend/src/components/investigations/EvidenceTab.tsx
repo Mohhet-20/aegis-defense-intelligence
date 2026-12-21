@@ -1,3 +1,4 @@
+import { ReportingChainsCard } from '../chains/ReportingChainsCard'
 import { useState, type FormEvent } from 'react'
 import { api } from '../../api/client'
 import type { EvidenceDetail } from '../../types/workspace'
@@ -28,6 +29,15 @@ export function EvidenceTab({ investigationId, canWrite, canVerify, readOnly }: 
   const [claimedHash, setClaimedHash] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(null)
+  const [tick, setTick] = useState(0)
+  // Reload the list and keep the open item in step with it (a grade or review change shows at once).
+  function refresh() {
+    setTick((t) => t + 1)
+    api.workspace.evidence(investigationId).then((items) => {
+      list.reload()
+      setSelected((cur) => (cur ? items.find((x) => x.id === cur.id) ?? cur : cur))
+    }, () => list.reload())
+  }
   const refKind = REF_TYPES.find((t) => t.v === type)?.ref ?? 'record_id'
 
   async function register(e: FormEvent) {
@@ -45,6 +55,8 @@ export function EvidenceTab({ investigationId, canWrite, canVerify, readOnly }: 
   }
 
   return (
+    <div className="space-y-4">
+    <ReportingChainsCard investigationId={investigationId} tick={tick} />
     <div className="grid gap-4 lg:grid-cols-3">
       <div className="space-y-3 lg:col-span-1">
         {canWrite && !readOnly && (
@@ -71,7 +83,7 @@ export function EvidenceTab({ investigationId, canWrite, canVerify, readOnly }: 
                 <li key={ev.id}>
                   <button type="button" onClick={() => setSelected(ev)} className={`w-full rounded-md border px-3 py-2 text-left text-sm ${selected?.id === ev.id ? 'border-accent-500 bg-charcoal-800' : 'border-charcoal-700 hover:bg-charcoal-800/60'}`}>
                     <div className="text-slate-200">{ev.title}</div>
-                    <div className="mt-1 flex gap-2"><StatusPill status={ev.evidence_type} /><StatusPill status={ev.review_status} />{ev.superseded_by_evidence_id && <span className="text-xs text-status-warning">superseded</span>}</div>
+                    <div className="mt-1 flex gap-2"><StatusPill status={ev.evidence_type} /><StatusPill status={ev.review_status} />{(ev.source_reliability || ev.info_credibility) && <span className="rounded border border-charcoal-600 px-1 font-mono text-xs text-slate-300" title="Admiralty grade">{ev.source_reliability || '?'}{ev.info_credibility || '?'}</span>}{ev.superseded_by_evidence_id && <span className="text-xs text-status-warning">superseded</span>}</div>
                   </button>
                 </li>
               ))}
@@ -80,10 +92,11 @@ export function EvidenceTab({ investigationId, canWrite, canVerify, readOnly }: 
         </LoadState>
       </div>
       <div className="lg:col-span-2">
-        {selected ? <EvidencePanel key={selected.id} investigationId={investigationId} evidence={selected} canWrite={canWrite && !readOnly} canVerify={canVerify} onChanged={list.reload} /> : (
+        {selected ? <EvidencePanel key={selected.id} investigationId={investigationId} evidence={selected} canWrite={canWrite && !readOnly} canVerify={canVerify} onChanged={refresh} /> : (
           <Notice>Select evidence to see its metadata, provenance, integrity checks and annotations.</Notice>
         )}
       </div>
+    </div>
     </div>
   )
 }

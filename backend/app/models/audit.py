@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from sqlalchemy import JSON, String, event
+from sqlalchemy import JSON, Index, Integer, String, event
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -26,6 +26,28 @@ class AuditRecord(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     outcome: Mapped[str] = mapped_column(String(20), nullable=False, default="success")
     request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     context_metadata: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    # Tamper evidence (app/services/audit_chain.py): every row written since migration
+    # e18aud1tcha1n is a link in its organization's hash chain. Rows written before it
+    # have NULLs here and are reported as "unchained" by the verifier.
+    chain_key: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    chain_seq: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    prev_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    record_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+
+    __table_args__ = (Index("uq_audit_records_chain_position", "chain_key", "chain_seq", unique=True),)
+
+
+class AuditChainHead(Base):
+    """The latest link of one hash chain (one per organization, plus `__system__` for rows
+    without an organization). Advanced with UPDATE ... RETURNING inside the writer's
+    transaction, which serialises concurrent writers of the same chain, so links never fork."""
+
+    __tablename__ = "audit_chain_heads"
+
+    chain_key: Mapped[str] = mapped_column(String(36), primary_key=True)
+    last_seq: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    last_hash: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
 class AuditImmutableError(RuntimeError):

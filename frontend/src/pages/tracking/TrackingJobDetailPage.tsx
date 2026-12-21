@@ -101,7 +101,7 @@ export function TrackingJobDetailPage() {
           <Row label="Frames processed" value={job.frames_processed} />
           <Row label="Detections considered" value={job.detections_considered} />
           <Row label="Tracks created" value={job.tracks_created} />
-          <pre className="mt-2 overflow-x-auto rounded-md bg-charcoal-900 p-3 text-xs text-slate-400">{JSON.stringify(job.config, null, 2)}</pre>
+          <pre tabIndex={0} className="mt-2 overflow-x-auto rounded-md bg-charcoal-900 p-3 text-xs text-slate-400">{JSON.stringify(job.config, null, 2)}</pre>
         </Card>
 
         {summary && (

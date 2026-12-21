@@ -14,6 +14,14 @@ Defaults shown are the built-in development defaults, **not** production recomme
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | int | `30` |  |
 | `AUTH_COOKIE_SECURE` | Optional | `None` |  |
 | `REFRESH_TOKEN_EXPIRE_MINUTES` | int | `10080` |  |
+| `SESSION_IDLE_TIMEOUT_MINUTES` | int | `30` |  |
+| `REFRESH_REUSE_GRACE_SECONDS` | int | `30` |  |
+| `MFA_ENCRYPTION_KEY` | str | _(empty)_ |  |
+| `MFA_ISSUER` | str | `AEGIS` |  |
+| `MFA_CHALLENGE_MINUTES` | int | `5` |  |
+| `WEBAUTHN_RP_ID` | str | _(empty)_ |  |
+| `WEBAUTHN_ORIGINS` | str | _(empty)_ |  |
+| `AUDIT_SIGNING_KEY` | str | _(empty)_ |  |
 | `RATE_LIMIT_AUTH` | str | `10/minute` |  |
 | `RATE_LIMIT_REFRESH` | str | `120/minute` |  |
 | `RATE_LIMIT_DEFAULT` | str | `120/minute` |  |

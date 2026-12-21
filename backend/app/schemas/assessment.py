@@ -67,10 +67,26 @@ class AssessmentResponse(BaseModel):
     version: int
     author_user_id: Optional[str]
     superseded_by_assessment_id: Optional[str]
+    # Filled on the detail route only: the assessment this one replaced.
+    supersedes_assessment_id: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class AssessmentSupersedeRequest(BaseModel):
+    """Why the published judgment is being replaced (new evidence, a correction...). Kept in the
+    old assessment's version history and in the audit log."""
+    reason: str = Field(max_length=480)
+
+    @field_validator("reason")
+    @classmethod
+    def _meaningful(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if len(v) < 3:
+            raise ValueError("give a short reason (at least 3 characters)")
+        return v
 
 
 class AssessmentRevisionResponse(BaseModel):

@@ -62,7 +62,7 @@ export function LocationQualityCenterPage() {
             <option value="all">All located records</option>
           </select>
         </Field>
-        <button onClick={load} className="rounded-md bg-accent-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-400">
+        <button onClick={load} className="rounded-md bg-accent-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-700">
           Refresh
         </button>
       </div>

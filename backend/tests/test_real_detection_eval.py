@@ -170,3 +170,88 @@ def test_ssd_on_real_coco_images_beats_the_classical_baseline():
     hog = coco_eval.evaluate(get_adapter("opencv_hog_person_v1"), sample_count=60)
     assert ssd["overall"]["map50"] > 0.25                       # a real detector finds real people/vehicles
     assert ssd["per_class"]["person"]["ap50"] > hog["per_class"]["person"]["ap50"] + 0.2
+
+
+# ---------------------------------------------------------- pretrained YOLOX adapter ---
+from app.cv.adapters import yolox_adapter  # noqa: E402
+from app.cv.model_assets import YOLOX_TINY_COCO  # noqa: E402
+
+
+def test_yolox_class_mapping_stays_inside_the_allow_list():
+    assert yolox_adapter.platform_label(0) == "person"
+    assert {yolox_adapter.platform_label(i) for i in range(1, 9)} == {"vehicle"}
+    assert yolox_adapter.platform_label(9) is None     # traffic light
+    assert yolox_adapter.platform_label(16) is None    # dog
+    assert yolox_adapter.platform_label(79) is None
+
+
+def test_yolox_letterbox_keeps_aspect_ratio_top_left_aligned():
+    img = np.full((100, 200, 3), 255, np.uint8)
+    blob, scale = yolox_adapter.letterbox(img, 64)
+    assert blob.shape == (1, 3, 64, 64) and blob.dtype == np.float32
+    assert scale == pytest.approx(0.32)
+    assert blob[0, :, :32, :].min() == 255             # resized image occupies the top rows
+    assert blob[0, :, 33:, :].max() == yolox_adapter.PAD_VALUE  # the rest is grey padding
+
+
+def _raw_head(input_size, cells):
+    """Zero-score head output with chosen cells set: {cell_index: (dx, dy, log_w, log_h, obj, cls, cls_prob)}."""
+    grids, strides = yolox_adapter._grids(input_size)
+    raw = np.zeros((len(grids), 85), np.float32)
+    for idx, (dx, dy, lw, lh, obj, cls, prob) in cells.items():
+        raw[idx, :5] = (dx, dy, lw, lh, obj)
+        raw[idx, 5 + cls] = prob
+    return raw, grids, strides
+
+
+def test_yolox_decode_maps_grid_cells_to_pixel_boxes():
+    # 64x64 input: stride-8 grid is 8x8 (cells 0..63). Cell 9 = (x=1, y=1).
+    raw, grids, strides = _raw_head(64, {
+        9: (0.5, 0.5, np.log(2.0), np.log(4.0), 0.9, 0, 0.8),   # person, centre (12,12), 16x32 in input px
+        20: (0.0, 0.0, 0.0, 0.0, 0.9, 2, 0.9),                  # car -> vehicle
+        30: (0.0, 0.0, 0.0, 0.0, 0.9, 16, 0.9),                 # dog: dropped by the allow-list
+        40: (0.0, 0.0, 0.0, 0.0, 0.1, 0, 0.1),                  # score 0.01: below the candidate floor
+    })
+    dets = yolox_adapter.decode(raw, grids, strides, scale=0.5, width=128, height=128)
+    assert sorted(d.class_label for d in dets) == ["person", "vehicle"]
+    person = next(d for d in dets if d.class_label == "person")
+    assert person.confidence == pytest.approx(0.72)            # objectness x class probability
+    # centre 12 +/- (8, 16) in input space, divided by scale 0.5, clipped to the image
+    assert (person.x_min, person.y_min, person.x_max, person.y_max) == pytest.approx((8.0, 0.0, 40.0, 56.0))
+
+
+def test_yolox_decode_rejects_malformed_output_and_non_finite_scores():
+    raw, grids, strides = _raw_head(64, {5: (0, 0, 0, 0, np.nan, 0, 0.9), 6: (0, 0, 80.0, 80.0, 0.9, 0, 0.9)})
+    assert yolox_adapter.decode(raw[:10], grids, strides, 1.0, 64, 64) == []   # wrong number of cells
+    dets = yolox_adapter.decode(raw, grids, strides, 1.0, 64, 64)
+    assert len(dets) == 1                                     # NaN dropped; huge box clipped, not inf
+    assert (dets[0].x_min, dets[0].y_min, dets[0].x_max, dets[0].y_max) == (0.0, 0.0, 64.0, 64.0)
+
+
+needs_yolox = pytest.mark.skipif(not installed(YOLOX_TINY_COCO), reason="YOLOX weights not installed (scripts/fetch_models.py)")
+
+
+@needs_yolox
+def test_yolox_adapter_returns_allow_listed_pixel_boxes_and_tolerates_bad_input():
+    from app.cv.adapters.registry import get_adapter
+
+    adapter = get_adapter("yolox_tiny_coco")
+    assert adapter.is_real_model and adapter.adapter_key == "yolox_tiny_coco"
+    assert adapter.predict(np.zeros((10, 10), np.uint8)) == []
+    assert adapter.predict(np.zeros((0, 0, 3), np.uint8)) == []
+    for shape in ((240, 320, 3), (500, 90, 3), (7, 7, 3)):    # wide, tall, tiny
+        for d in adapter.predict(np.random.default_rng(0).integers(0, 255, shape, dtype=np.uint8)):
+            assert d.class_label in ("person", "vehicle")
+            assert 0 <= d.x_min < d.x_max <= shape[1] and 0 <= d.y_min < d.y_max <= shape[0]
+
+
+@needs_yolox
+@needs_weights
+@pytest.mark.skipif(not (coco_eval.dataset_root() / "manifest.json").is_file(), reason="COCO subset not installed (scripts/fetch_eval_data.py)")
+def test_yolox_on_real_coco_images_beats_ssd():
+    from app.cv.adapters.registry import get_adapter
+
+    yolox = coco_eval.evaluate(get_adapter("yolox_tiny_coco"), sample_count=60)
+    ssd = coco_eval.evaluate(get_adapter("ssd_mobilenet_v1_coco"), sample_count=60)
+    assert yolox["overall"]["map50"] > ssd["overall"]["map50"] + 0.1
+    assert yolox["per_class"]["person"]["recall"] > ssd["per_class"]["person"]["recall"]

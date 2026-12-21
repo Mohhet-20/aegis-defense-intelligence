@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Optional
 
-from sqlalchemy import JSON, Boolean, ForeignKey, String
+from sqlalchemy import JSON, Boolean, Date, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, OrgScopedMixin, TimestampMixin, UUIDPrimaryKeyMixin
@@ -70,3 +70,6 @@ class Investigation(Base, UUIDPrimaryKeyMixin, TimestampMixin, OrgScopedMixin):
     # When true, only the owner (assigned_user_id), explicit members and
     # administrators can see or change the investigation.
     is_restricted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Target date for finishing the case (a calendar date, no time of day). Optional; "overdue" means
+    # the case is still in progress after this date (see my_work_service.py).
+    due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True, index=True)

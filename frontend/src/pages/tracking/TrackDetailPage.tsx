@@ -40,9 +40,9 @@ function TrajectoryPlot({ motion }: { motion: TrackMotion }) {
   return (
     <div>
       <svg width={viewW} height={viewH} viewBox={`0 0 ${viewW} ${viewH}`} className="rounded-md bg-charcoal-900">
-        <path d={pathD} fill="none" stroke="#38bdf8" strokeWidth={2} />
+        <path d={pathD} fill="none" style={{ stroke: 'var(--mark-sky)' }} strokeWidth={2} />
         {svgPoints.map((p, i) => (
-          <circle key={i} cx={p[0]} cy={p[1]} r={i === 0 || i === svgPoints.length - 1 ? 4 : 2.5} fill={i === 0 ? '#34d399' : i === svgPoints.length - 1 ? '#f87171' : '#38bdf8'} />
+          <circle key={i} cx={p[0]} cy={p[1]} r={i === 0 || i === svgPoints.length - 1 ? 4 : 2.5} style={{ fill: i === 0 ? 'var(--mark-emerald)' : i === svgPoints.length - 1 ? 'var(--mark-red)' : 'var(--mark-sky)' }} />
         ))}
       </svg>
       <p className="mt-2 text-xs text-slate-500">
@@ -124,7 +124,7 @@ export function TrackDetailPage() {
           <Row label="Time span" value={`${track.first_timestamp_seconds.toFixed(2)}s – ${track.last_timestamp_seconds.toFixed(2)}s`} />
           <Row label="Matched observations" value={track.matched_observations_count} />
           <Row label="Missed frames" value={track.missed_frames_count} />
-          <pre className="mt-2 overflow-x-auto rounded-md bg-charcoal-900 p-3 text-xs text-slate-400">{JSON.stringify(track.quality_summary, null, 2)}</pre>
+          <pre tabIndex={0} className="mt-2 overflow-x-auto rounded-md bg-charcoal-900 p-3 text-xs text-slate-400">{JSON.stringify(track.quality_summary, null, 2)}</pre>
         </Card>
 
         <Card>

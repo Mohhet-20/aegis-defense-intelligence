@@ -31,6 +31,7 @@ import argparse
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -49,14 +50,35 @@ def record(name: str, status: str, detail: str = "", mandatory: bool = True) -> 
     print(f"{status:<15} {name}" + (f"  -- {detail}" if detail else ""), flush=True)
 
 
+def _kill_tree(p: subprocess.Popen) -> None:
+    """Kill a child and everything it started. On Windows a venv's python.exe is a launcher that
+    starts the real interpreter as a second process; killing only the launcher leaves that one
+    holding the output pipes, and reading them then never returns."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, check=False)
+    else:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 def run(cmd: list[str], cwd: Path, env: dict | None = None, timeout: int = 3600) -> tuple[int, str]:
     try:
-        p = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout,
-                           encoding="utf-8", errors="replace")
-        return p.returncode, (p.stdout + p.stderr)
+        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                             start_new_session=os.name != "nt")
     except FileNotFoundError as exc:
         return 127, str(exc)
+    try:
+        out, err = p.communicate(timeout=timeout)
+        return p.returncode, (out + err)
     except subprocess.TimeoutExpired:
+        _kill_tree(p)
+        try:
+            p.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            pass
         return 124, f"timed out after {timeout}s"
 
 

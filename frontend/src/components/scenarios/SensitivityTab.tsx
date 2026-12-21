@@ -40,7 +40,7 @@ function ResultView({ res }: { res: SensitivityResult }) {
             points={p.points.map((pt) => ({ x: pt.value, y: pt.metric_summary.mean, lo: pt.metric_summary.p10, hi: pt.metric_summary.p90 }))}
           />
           <p className="mb-2 text-[11px] text-slate-500">Line = mean over repetitions. Shaded band (only when at least 5 repetitions) = empirical 10th-90th percentile across seeds; it is variability of the simulated outcome, not a confidence interval.</p>
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-accent-400" tabIndex={0} role="region" aria-label="Scrollable table">
             <table className="w-full text-left text-sm"><caption className="sr-only">{`Summary of ${res.metric} for each tested value of ${p.param}`}</caption>
               <thead><tr className="text-xs uppercase text-slate-500"><th scope="col" className="py-1 pr-3">{p.param}</th><th scope="col" className="pr-3">n</th><th scope="col" className="pr-3">undefined</th><th scope="col" className="pr-3">mean</th><th scope="col" className="pr-3">sd</th><th scope="col" className="pr-3">min</th><th scope="col" className="pr-3">p10</th><th scope="col" className="pr-3">p50</th><th scope="col" className="pr-3">p90</th><th scope="col">max</th></tr></thead>
               <tbody>{p.points.map((pt) => {

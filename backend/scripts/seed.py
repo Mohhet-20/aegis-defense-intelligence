@@ -28,6 +28,13 @@ from app.models.organization import Organization
 from app.models.risk_assessment import RiskAssessment
 from app.models.sensor import Sensor
 from app.models.user import User
+from app.models.sources_review import IntelSource
+from app.models.products import IntelProduct
+from app.models.foresight import PremortemCause, ScenarioMatrix
+from app.models.bayes_chains import BayesEntry
+from app.models.argument_map import ArgumentNode
+from app.models.tradecraft import ChronologyEntry, CollectionTask, KeyJudgment
+from app.models.warning_intel import IntelligenceRequirement, RequirementLink, WarningIndicator, WarningProblem
 from app.services import anomaly_service, sensor_ingestion_service, spatial_relationship_service
 
 DEV_PASSWORD = DEMO_PASSWORD  # one documented password, defined in app/core/demo.py
@@ -277,6 +284,16 @@ def main() -> None:
                                              "SHA-256-verified by scripts/fetch_models.py; jobs fail with instructions until then. "
                                              "Classes: person, vehicle. See docs/ml/MODEL_ADAPTERS.md."},
             ))
+        if db.query(ModelRecord).filter_by(name="yolox-tiny-coco").first() is None:
+            db.add(ModelRecord(
+                name="yolox-tiny-coco", version="0.1.1rc0", model_type="computer_vision",
+                task_type="object_detection", adapter_key="yolox_tiny_coco",
+                supported_media_types=["image", "video"], status="active",
+                evaluation_metadata={"note": "pretrained anchor-free detector (YOLOX-Tiny, COCO; Megvii, Apache-2.0), the platform's "
+                                             "most accurate model. Official ONNX weights are downloaded and SHA-256-verified by "
+                                             "scripts/fetch_models.py; jobs fail with instructions until then. Classes: person, "
+                                             "vehicle. See docs/ml/MODEL_ADAPTERS.md."},
+            ))
         db.flush()
 
         if db.query(RiskAssessment).filter_by(organization_id=org.id).count() == 0:
@@ -369,6 +386,104 @@ def main() -> None:
                 review_status="not_reviewed",
             )
             db.add(investigation)
+            db.flush()
+
+        # Indicators & warnings and intelligence requirements: one demo
+        # problem with weighted indicators and two requirements, so the
+        # boards have something to show on a fresh install.
+        if db.query(WarningProblem).filter_by(organization_id=org.id).count() == 0:
+            first_case = db.query(Investigation).filter_by(organization_id=org.id).order_by(Investigation.created_at).first()
+            problem = WarningProblem(organization_id=org.id, title="Coordinated perimeter probing",
+                                     description="Synthetic demo: early warning of a deliberate test of the North Gate perimeter.",
+                                     created_by_user_id=admin.id)
+            db.add(problem)
+            db.flush()
+            for title, weight, status in [("Repeated loitering at the gate", 2, "observed"), ("Unregistered vehicle approaches", 2, "possible"),
+                                          ("Drone flights over the perimeter", 3, "not_observed"), ("Badge attempts outside hours", 1, "observed")]:
+                db.add(WarningIndicator(organization_id=org.id, problem_id=problem.id, title=title, weight=weight, status=status,
+                                        investigation_id=first_case.id if first_case and status == "observed" else None,
+                                        changed_at=now if status != "not_observed" else None,
+                                        changed_by_user_id=admin.id if status != "not_observed" else None))
+            req = IntelligenceRequirement(organization_id=org.id, code="PIR-1", priority=1, status="open",
+                                          question="Who is behind the loitering near North Gate, and what are they testing?",
+                                          ltiov=(now + timedelta(days=14)).date(), owner_user_id=admin.id, created_by_user_id=admin.id)
+            db.add(req)
+            db.add(IntelligenceRequirement(organization_id=org.id, code="PIR-2", priority=2, status="open",
+                                           question="Is the unregistered vehicle linked to an earlier incident?",
+                                           owner_user_id=admin.id, created_by_user_id=admin.id))
+            db.flush()
+            if first_case:
+                db.add(RequirementLink(organization_id=org.id, requirement_id=req.id, investigation_id=first_case.id, linked_by_user_id=admin.id))
+            db.add(CollectionTask(organization_id=org.id, requirement_id=req.id, title="Review North Gate camera footage for the last 30 days",
+                                  source_type="imagery", status="tasked", assigned_user_id=admin.id,
+                                  due_date=(now + timedelta(days=5)).date(), result="", created_by_user_id=admin.id))
+            db.flush()
+
+        # Key judgments and a chronology on the demo case.
+        first_case = db.query(Investigation).filter_by(organization_id=org.id).order_by(Investigation.created_at).first()
+        if first_case and db.query(KeyJudgment).filter_by(organization_id=org.id).count() == 0:
+            db.add(KeyJudgment(organization_id=org.id, investigation_id=first_case.id, probability=70, confidence="moderate",
+                               statement="The loitering is reconnaissance for a later attempt on the gate.",
+                               resolve_by=(now + timedelta(days=30)).date(), status="open", outcome_note="", author_user_id=admin.id,
+                               revisions=[{"probability": 70, "confidence": "moderate", "at": now.isoformat(), "by": admin.id, "reason": "First estimate"}]))
+            # The depot report overlaps the confirmed gate sighting, so the demo shows a chronology conflict.
+            for title, minutes, until, certainty, actors, place in [
+                ("Unregistered vehicle approaches the gate", 300, None, "confirmed", ["Grey sedan"], "North Gate"),
+                ("Figure loiters by the fence line", 240, None, "reported", ["Unknown person"], "North Gate"),
+                ("Grey sedan reported at the fuel depot", 320, 280, "reported", ["Grey sedan"], "East Fuel Depot"),
+            ]:
+                db.add(ChronologyEntry(organization_id=org.id, investigation_id=first_case.id, title=title, detail="Synthetic demo entry.",
+                                       starts_at=now - timedelta(minutes=minutes),
+                                       ends_at=now - timedelta(minutes=until) if until else None, certainty=certainty, actors=actors, location=place,
+                                       created_by_user_id=admin.id))
+            db.flush()
+
+        if db.query(IntelSource).filter_by(organization_id=org.id).count() == 0:
+            db.add(IntelSource(organization_id=org.id, codename="NIGHTJAR", kind="human", status="active", stated_reliability="B",
+                               description="Synthetic demo source: a gate contractor reporting on night-time activity.",
+                               handler_user_id=admin.id, created_by_user_id=admin.id))
+            db.flush()
+
+        if first_case and db.query(IntelProduct).filter_by(organization_id=org.id).count() == 0:
+            analyst = db.query(User).filter_by(organization_id=org.id, username="analyst").first()
+            jids = [j.id for j in db.query(KeyJudgment).filter_by(investigation_id=first_case.id)]
+            db.add(IntelProduct(organization_id=org.id, investigation_id=first_case.id, title="Perimeter probing: outlook",
+                                bluf="Synthetic demo product: further probing of the perimeter is likely within the month.",
+                                body="Synthetic demo text. Sent to the analyst for coordination.", marking="internal",
+                                status="coordination" if analyst else "draft", version=1, judgment_ids=jids,
+                                coordinator_ids=[analyst.id] if analyst else [], author_user_id=admin.id))
+            db.flush()
+
+        if first_case and db.query(ScenarioMatrix).filter_by(organization_id=org.id).count() == 0:
+            db.add(PremortemCause(organization_id=org.id, investigation_id=first_case.id, text="Synthetic demo cause: the loitering was a contractor's routine, not probing.",
+                                  category="assumption", likelihood=2, impact=3, signpost="Contractor roster matches the sightings", status="open",
+                                  author_user_id=admin.id))
+            stamp = datetime.now(timezone.utc).isoformat()
+            db.add(ScenarioMatrix(organization_id=org.id, investigation_id=first_case.id, focal_question="What will the activity near North Gate become?",
+                                  x_name="Intent", x_low="Opportunistic", x_high="Directed", y_name="Capability", y_low="Crude", y_high="Capable",
+                                  quadrants={"high_high": {"title": "Prepared intrusion", "narrative": "Synthetic demo future.", "signposts": ["Repeat visits at shift change"]},
+                                             "low_high": {"title": "Capable opportunist", "narrative": "", "signposts": []},
+                                             "low_low": {"title": "Nuisance", "narrative": "", "signposts": []},
+                                             "high_low": {"title": "Clumsy reconnaissance", "narrative": "", "signposts": []}},
+                                  trajectory=[{"x": -30, "y": -20, "note": "Synthetic demo: single sighting.", "at": stamp, "by": admin.id}],
+                                  author_user_id=admin.id))
+            db.flush()
+
+        demo_j = db.query(KeyJudgment).filter_by(organization_id=org.id).order_by(KeyJudgment.created_at).first()
+        if demo_j and db.query(BayesEntry).filter_by(organization_id=org.id).count() == 0:
+            for label, pt, pf in (("Synthetic demo: second sighting at shift change", 80, 25), ("Synthetic demo: contractor van seen nearby", 40, 35)):
+                db.add(BayesEntry(organization_id=org.id, judgment_id=demo_j.id, label=label, p_if_true=pt, p_if_false=pf, note="", author_user_id=admin.id))
+            db.flush()
+
+        if first_case and db.query(ArgumentNode).filter_by(organization_id=org.id).count() == 0:
+            claim = ArgumentNode(organization_id=org.id, investigation_id=first_case.id, kind="claim", text="Synthetic demo claim: someone is surveying the North Gate.",
+                                 strength=2, author_user_id=admin.id)
+            db.add(claim)
+            db.flush()
+            db.add(ArgumentNode(organization_id=org.id, investigation_id=first_case.id, parent_id=claim.id, kind="reason",
+                                text="Synthetic demo reason: repeat loitering at shift change.", strength=3, author_user_id=admin.id))
+            db.add(ArgumentNode(organization_id=org.id, investigation_id=first_case.id, parent_id=claim.id, kind="objection",
+                                text="Synthetic demo objection: contractors wait there for the bus.", strength=2, author_user_id=admin.id))
             db.flush()
 
         db.commit()

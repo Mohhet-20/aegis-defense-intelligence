@@ -4,7 +4,7 @@
 #
 # Not production-ready by default on purpose: with ENVIRONMENT=production the app
 # refuses to start unless SECRET_KEY is a real secret (app/main.py).
-FROM python:3.13-slim-bookworm
+FROM python:3.13-slim-trixie
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
